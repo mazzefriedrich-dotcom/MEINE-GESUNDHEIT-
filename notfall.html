@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; frame-src blob:; object-src blob:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Meine Gesundheit – Notfall-Viewer</title>
+<style>
+  body { font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; background: #f4f7f6; color: #1b2422; }
+  header { background: #0f766e; color: #fff; padding: 14px 18px; }
+  header h1 { margin: 0; font-size: 1.2rem; }
+  main { max-width: 900px; margin: 0 auto; padding: 16px; }
+  .card { background: #fff; border: 1px solid #dfe6e4; border-radius: 14px; padding: 14px; margin: 12px 0; }
+  input, button { font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid #cfdcda; }
+  input { width: 100%; box-sizing: border-box; margin: 6px 0; }
+  button { background: #0f766e; color: #fff; border-color: #0f766e; cursor: pointer; }
+  button.sec { background: #fff; color: #0f766e; }
+  .muted { color: #5f6b68; font-size: .9rem; }
+  .err { color: #b42318; }
+  pre { white-space: pre-wrap; word-break: break-word; background: #f4f7f6; padding: 10px; border-radius: 8px; font-size: .9rem; }
+  img { max-width: 100%; border: 1px solid #dfe6e4; border-radius: 8px; margin: 6px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  td, th { text-align: left; border-bottom: 1px solid #dfe6e4; padding: 5px; vertical-align: top; }
+  details summary { cursor: pointer; font-weight: 600; }
+  .chip { font-size: .75rem; padding: 2px 8px; border-radius: 99px; background: #e6f4f2; color: #0f766e; margin-left: 6px; }
+  @media print { header, .noprint { display: none; } .card { break-inside: avoid; border: 0; } details { display: block; } }
+</style>
+</head>
+<body>
+<header><h1>Meine Gesundheit – Notfall-Viewer</h1></header>
+<main>
+  <div class="card noprint" id="start">
+    <p><b>Damit öffnest du eine Sicherung (.ghb) oder ein geteiltes Dokument (.ghx), auch ohne installierte App.</b> Alles passiert nur in diesem Browserfenster. Nichts wird gespeichert oder ins Internet gesendet.</p>
+    <p class="muted">Funktioniert in Chrome, Edge oder Firefox, am PC auch direkt vom USB-Stick (Doppelklick auf diese Datei). Zum Wiederherstellen in die richtige App: dort Mehr → Sicherung → „Datei öffnen“.</p>
+    <input type="file" id="file" accept=".ghb,.ghx,application/octet-stream,application/json">
+    <input type="password" id="pw" placeholder="Passwort der Sicherung" autocomplete="current-password">
+    <button id="open">Öffnen</button>
+    <p class="err" id="err"></p>
+  </div>
+  <div id="out"></div>
+</main>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  function unb64(s) { var b = atob(s), o = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) o[i] = b.charCodeAt(i); return o; }
+  function el(tag, attrs) {
+    var e = document.createElement(tag);
+    if (attrs) for (var k in attrs) { if (k === 'text') e.textContent = attrs[k]; else if (k === 'onclick') e.onclick = attrs[k]; else e.setAttribute(k, attrs[k]); }
+    for (var i = 2; i < arguments.length; i++) { var c = arguments[i]; if (c == null || c === false) continue; e.append(c.nodeType ? c : document.createTextNode(String(c))); }
+    return e;
+  }
+  function de(iso) { return iso ? String(iso).split('-').reverse().join('.') : ''; }
+  async function openPackage(password, text) {
+    var p = JSON.parse(text);
+    if (p.app !== 'meine-gesundheit') throw new Error('Das ist keine Datei der App „Meine Gesundheit“.');
+    if (!window.crypto || !crypto.subtle) throw new Error('Dieser Browser erlaubt hier keine Entschlüsselung. Bitte in Chrome/Edge/Firefox öffnen.');
+    var base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+    var key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: unb64(p.salt), iterations: p.iter || 600000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    try {
+      var plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(p.iv) }, key, unb64(p.ct));
+      return { kind: p.kind, data: JSON.parse(new TextDecoder().decode(plain)) };
+    } catch (e) { throw new Error('Falsches Passwort oder beschädigte Datei.'); }
+  }
+  function blobUrl(b) { return URL.createObjectURL(new Blob([unb64(b.data)], { type: b.mime })); }
+  function section(title, content) { return el('div', { class: 'card' }, el('h2', { text: title }), content); }
+  function table(head, rows) {
+    var t = el('table', null, el('tr', null, head.map(function (h) { return el('th', { text: h }); })));
+    rows.forEach(function (r) { t.append(el('tr', null, r.map(function (c) { return el('td', { text: c || '' }); }))); });
+    return t;
+  }
+  function render(res) {
+    var d = res.data, items = d.items || [], blobs = d.blobs || {}, out = $('out');
+    out.innerHTML = '';
+    var by = function (t) { return items.filter(function (i) { return i.type === t; }); };
+    var p = items.find(function (i) { return i.type === 'profile'; }) || {};
+    out.append(el('div', { class: 'card noprint' },
+      el('b', { text: res.kind === 'backup' ? 'Sicherung vom ' + new Date(d.exported).toLocaleString('de-DE') : 'Geteilte Dokumente' }),
+      el('p', { class: 'muted', text: items.length + ' Einträge. Tipp: Mit „Drucken“ kannst du alles als PDF speichern.' }),
+      el('button', { onclick: function () { document.querySelectorAll('details').forEach(function (x) { x.open = true; }); window.print(); } }, 'Drucken / als PDF'),
+      ' ', el('button', { class: 'sec', onclick: function () { location.reload(); } }, 'Schließen')));
+    if (p.firstName || p.lastName || p.allergies || p.diagnoses) {
+      out.append(section('Profil', table(['Feld', 'Wert'], [
+        ['Name', [p.firstName, p.lastName].filter(Boolean).join(' ')], ['Geburtsdatum', de(p.birthDate)], ['Krankenkasse', p.insurer], ['Versichertennr.', p.insuranceNo],
+        ['Blutgruppe', p.bloodType], ['Allergien', p.allergies], ['Diagnosen', p.diagnoses], ['Operationen', p.surgeries], ['Implantate', p.implants], ['Patientenverfügung', p.livingWill], ['Vorsorgevollmacht', p.poa], ['Organspende', p.organDonation], ['Notfallkontakt', p.emergency]
+      ].filter(function (r) { return r[1]; }))));
+    }
+    var meds = by('med');
+    if (meds.length) out.append(section('Medikamente', table(['Medikament', 'Stärke', 'Einnahme', 'Wofür'], meds.map(function (m) { return [m.name, m.dose, m.schedule, m.reason]; }))));
+    var cs = by('contact');
+    if (cs.length) out.append(section('Kontakte', table(['Art', 'Name', 'Telefon', 'Adresse / Notiz'], cs.map(function (c) { return [c.role, c.name, c.phone, [c.address, c.note].filter(Boolean).join(' · ')]; }))));
+    var rs = by('reminder');
+    if (rs.length) out.append(section('Termine & Erinnerungen', table(['Datum', 'Zeit', 'Titel'], rs.map(function (r) { return [de(r.date), r.time, r.title]; }))));
+    var docs = by('doc').sort(function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')); });
+    if (docs.length) {
+      var wrap = el('div');
+      docs.forEach(function (doc) {
+        var det = el('details', { class: 'card' }, el('summary', null, (doc.title || 'Dokument') + ' – ' + de(doc.date), el('span', { class: 'chip', text: doc.category || '' })));
+        if (doc.doctor) det.append(el('p', { class: 'muted', text: 'Arzt/Praxis: ' + doc.doctor }));
+        if (doc.text) det.append(el('pre', { text: doc.text }));
+        (doc.notes || []).forEach(function (n) { det.append(el('p', { class: 'muted', text: de(n.date) + ' · ' + (n.src || 'Notiz') }), el('pre', { text: n.text })); });
+        (doc.blobs || []).forEach(function (b) {
+          var x = blobs[b.id]; if (!x) return;
+          var u = blobUrl(x);
+          if (/^image\//.test(x.mime)) det.append(el('img', { src: u, alt: b.name || 'Seite' }));
+          det.append(el('p', null, el('a', { href: u, download: b.name || 'datei', text: 'Original speichern: ' + (b.name || x.mime) })));
+        });
+        wrap.append(det);
+      });
+      out.append(section('Dokumente (' + docs.length + ')', wrap));
+    }
+    var diary = by('diary');
+    if (diary.length) out.append(section('Beschwerde-Tagebuch', table(['Datum', 'Eintrag', 'Stärke'], diary.sort(function (a, b) { return b.date.localeCompare(a.date); }).map(function (x) { return [de(x.date), x.text, x.severity]; }))));
+    var kb = by('kb');
+    if (kb.length) out.append(section('Eigene Wissenseinträge', table(['Begriff', 'Erklärung'], kb.map(function (k) { return [k.t, k.e]; }))));
+  }
+  $('open').onclick = async function () {
+    $('err').textContent = '';
+    var f = $('file').files[0];
+    if (!f) { $('err').textContent = 'Bitte zuerst die Sicherungsdatei auswählen.'; return; }
+    $('open').disabled = true; $('open').textContent = 'Entschlüssele …';
+    try { render(await openPackage($('pw').value, await f.text())); $('pw').value = ''; }
+    catch (e) { $('err').textContent = e.message; }
+    finally { $('open').disabled = false; $('open').textContent = 'Öffnen'; }
+  };
+  $('pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('open').click(); });
+})();
+</script>
+</body>
+</html>
