@@ -242,7 +242,8 @@ const MEHR = ['kontakte', 'epa', 'profil', 'meds', 'tagebuch', 'wissen', 'sicher
 
 // ---------------- Dokumente ----------------
 let docFilter = { q: '', cat: '', folder: '' };
-const allFolders = () => [...new Set([...(settings().folders || []), ...byType('doc').map((d) => d.folder).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'de'));
+const TRESOR = 'Tresor';
+const allFolders = () => [...new Set([TRESOR, ...(settings().folders || []), ...byType('doc').map((d) => d.folder).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'de'));
 async function askFolderName() {
   const i = h('input', { placeholder: 'z. B. Kardiologie, Hausarzt, Uniklinik' });
   const v = await modal('Neuer Ordner', h('div', {}, i), [{ label: 'Anlegen', fn: () => i.value.trim() || false }]);
@@ -274,6 +275,7 @@ function docsView() {
     due ? h('div', { class: 'note' }, lb ? `Letzte Sicherung vor ${Math.floor((Date.now() - lb) / 86400000)} Tagen. ` : 'Noch keine Sicherung erstellt. ', h('button', { class: 'small', onclick: () => go('sicherung') }, 'Jetzt sichern')) : null,
     h('div', { class: 'row wrap' },
       h('button', { class: 'primary', onclick: () => go('scan') }, '📷 Scannen'),
+      h('button', { onclick: () => { docFilter.folder = TRESOR; render(); } }, `🔐 Tresor (${docs.filter((d) => d.folder === TRESOR).length})`),
       h('button', { onclick: importFiles }, '📁 Datei / PDF'),
       h('button', { onclick: importEpa }, '🏥 ePA / FHIR'),
       h('button', { onclick: () => newNote() }, '✍️ Notiz'),
@@ -284,6 +286,7 @@ function docsView() {
     h('div', { class: 'row wrap folders' },
       [['', 'Alle Ordner'], ...allFolders().map((f) => [f, `🗂 ${f} (${docs.filter((d) => d.folder === f).length})`]), ['_none', 'Ohne Ordner']].map(([v, l]) => h('button', { class: 'small' + (docFilter.folder === v ? ' primary' : ''), onclick: () => { docFilter.folder = v; render(); } }, l)),
       h('button', { class: 'small ghost', onclick: async () => { if (await askFolderName()) render(); } }, '+ Ordner')),
+    docFilter.folder === TRESOR ? h('div', { class: 'card' }, h('strong', {}, '🔐 Tresor für wichtige Originale'), h('p', { class: 'small muted' }, 'Für richtig eingescannte Originale (z. B. Schwerbehindertenausweis, Befreiungsausweis, Genehmigungen, Patientenverfügung, Impfpass). Die Scan-Datei (PDF/Bild vom Scanner) bleibt hier verschlüsselt gespeichert. Handy-Fotos werden dagegen nach „Geprüft“ immer gelöscht.'), h('button', { class: 'primary', onclick: () => importFiles(TRESOR) }, '📁 Scan-Datei in den Tresor laden')) : null,
     list);
 }
 
@@ -343,7 +346,8 @@ function refreshIfDoc(id, force) {
   if (force && (view === 'doc' && viewArg === id || view === 'docs')) render();
 }
 
-async function importFiles() {
+async function importFiles(folder = '') {
+  if (typeof folder !== 'string') folder = '';
   const files = await pickFile('image/*,application/pdf,.txt,.json,.ghx', true);
   for (const f of files) {
     const bytes = await readBytes(f);
@@ -352,7 +356,7 @@ async function importFiles() {
     if (f.type === 'text/plain' || f.name.endsWith('.txt')) { const d = await newDoc({ title: f.name.replace(/\.txt$/, ''), text: new TextDecoder().decode(bytes) }); d.category = detectCategory(d.text); await save(d); continue; }
     const mime = f.type || (f.name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
     const id = await S.putBlob(bytes, mime);
-    const d = await newDoc({ title: f.name.replace(/\.[^.]+$/, ''), blobs: [{ id, mime, name: f.name }] });
+    const d = await newDoc({ title: f.name.replace(/\.[^.]+$/, ''), folder, blobs: [{ id, mime, name: f.name }] });
     runOcrForDoc(d, [{ kind: mime === 'application/pdf' ? 'pdf' : 'img', bytes, mime }]);
   }
   if (files.length) {
