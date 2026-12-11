@@ -229,7 +229,7 @@ export async function contactsPDF(z) {
   w.kv('Name:', z.person?.name); w.kv('Geburtsdatum:', de(z.person?.birthDate)); w.kv('Blutgruppe:', z.bloodType); w.kv('Allergien:', z.allergies);
   w.p('Notruf 112 · Ärztlicher Bereitschaftsdienst 116 117', { bold: true, color: [170, 30, 30] });
   w.h2('Kontakte');
-  w.table(['Art', 'Name', 'Telefon', 'Adresse / Notiz'], z.contacts.map((c) => [c.role, [c.name, c.person].filter(Boolean).join('\n'), c.phone || '', [c.address, c.hours && 'Zeiten: ' + c.hours, c.email, c.note].filter(Boolean).join('\n')]), [0.2, 0.28, 0.18, 0.34]);
+  w.table(['Art', 'Name', 'Telefon', 'Adresse / Notiz'], z.contacts.map((c) => [c.role, [c.name, c.person].filter(Boolean).join('\n'), [c.phone, c.fax && 'Fax ' + c.fax].filter(Boolean).join('\n'), [c.address, c.hours && 'Zeiten: ' + c.hours, c.email, c.note].filter(Boolean).join('\n')]), [0.2, 0.28, 0.18, 0.34]);
   if (z.meds?.length) { w.h2('Aktuelle Medikamente'); z.meds.forEach((m) => w.bullet(m)); }
   w.footer('Erstellt mit „Meine Gesundheit“.');
   return w.blob();
@@ -252,7 +252,7 @@ export async function summaryPDF(z) {
   if (z.vaccs && z.vaccs.length) { w.h2('Impfungen'); w.table(['Impfung', 'Datum', 'Nächste Auffrischung'], z.vaccs.map((v) => [v.name, de(v.date), v.next ? de(v.next) : '']), [0.45, 0.25, 0.3]); }
   if (z.meds.length) { w.h2('Aktuelle Medikamente'); w.table(['Medikament', 'Stärke', 'Einnahme', 'Wofür'], z.meds.map((m) => [m.name, m.dose || '', m.schedule || '', m.reason || '']), [0.32, 0.18, 0.2, 0.3]); }
   if (z.labs.length) { w.h2('Zuletzt auffällige Laborwerte'); w.table(['Wert', 'Ergebnis', 'Normbereich', 'Datum'], z.labs.map((l) => ({ cells: [l.name, `${l.raw} ${l.unit} (${l.status})`, `${l.lo} - ${l.hi === Infinity ? '' : l.hi}`, de(l.date)], fill: l.status === 'hoch' ? [253, 236, 234] : [234, 241, 253] })), [0.3, 0.28, 0.24, 0.18]); }
-  if (z.docs.length) { w.h2('Wichtige Unterlagen (neueste zuerst)'); w.table(['Datum', 'Dokument', 'Art', 'Arzt / Klinik'], z.docs.map((d) => [de(d.date), d.title, d.category || '', d.doctor || '']), [0.15, 0.4, 0.15, 0.3]); }
+  if (z.docs.length) { w.h2('Wichtige Unterlagen (neueste zuerst)'); w.table(['Datum', 'Dokument', 'Arzt / Klinik', 'Original liegt'], z.docs.map((d) => [de(d.date), d.title, d.doctor || '', d.storage || '']), [0.14, 0.36, 0.28, 0.22]); }
   if (z.contacts.length) { w.h2('Behandelnde Ärzte & Kontakte'); w.table(['Art', 'Name', 'Telefon'], z.contacts.map((c) => [c.role, c.name, c.phone || '']), [0.3, 0.45, 0.25]); }
   if (z.symptoms.length) { w.h2('Aktuelle Beschwerden (letzte 14 Tage)'); z.symptoms.forEach((x) => w.bullet(`${de(x.date)}: ${x.text}${x.severity ? ' (' + x.severity + '/10)' : ''}`)); }
   w.footer('Von der Patientin/dem Patienten selbst zusammengestellt mit „Meine Gesundheit“. Ohne Gewähr auf Vollständigkeit – bitte Originalbefunde beachten.');

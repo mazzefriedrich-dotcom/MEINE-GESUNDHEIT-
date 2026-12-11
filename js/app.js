@@ -1,5 +1,5 @@
 import * as S from './store.js';
-import { analyze, buildKB, detectCategory, findReminders, interactionsFor, findMeds, parseMedPlan, parseSchedule } from './analyze.js';
+import { analyze, buildKB, detectCategory, detectLetterDate, detectSender, detectContactInfo, findReminders, interactionsFor, findMeds, parseMedPlan, parseSchedule } from './analyze.js';
 import { LABS, KB_VERSION } from './knowledge.js';
 import { anonymize, deanonymize, DETECTORS, countPlaceholders } from './anon.js';
 import { buildICS } from './ics.js';
@@ -241,20 +241,28 @@ function render() {
 const MEHR = ['kontakte', 'epa', 'profil', 'meds', 'tagebuch', 'wissen', 'sicherung', 'einstellungen', 'recherche', 'info'];
 
 // ---------------- Dokumente ----------------
-let docFilter = { q: '', cat: '' };
+let docFilter = { q: '', cat: '', folder: '' };
+const allFolders = () => [...new Set([...(settings().folders || []), ...byType('doc').map((d) => d.folder).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'de'));
+async function askFolderName() {
+  const i = h('input', { placeholder: 'z. B. Kardiologie, Hausarzt, Uniklinik' });
+  const v = await modal('Neuer Ordner', h('div', {}, i), [{ label: 'Anlegen', fn: () => i.value.trim() || false }]);
+  if (!v) return '';
+  const st = settings(); st.folders = [...new Set([...(st.folders || []), v])]; await save(st);
+  return v;
+}
 function docsView() {
   const docs = byType('doc').sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.createdAt - a.createdAt);
   const list = h('div', { class: 'list' });
   const draw = () => {
     list.innerHTML = '';
     const q = docFilter.q.toLowerCase();
-    const shown = docs.filter((d) => (!docFilter.cat || d.category === docFilter.cat) && (!q || `${d.title} ${d.doctor} ${d.text} ${(d.tags || []).join(' ')}`.toLowerCase().includes(q)));
+    const shown = docs.filter((d) => (!docFilter.cat || d.category === docFilter.cat) && (!docFilter.folder || (docFilter.folder === '_none' ? !d.folder : d.folder === docFilter.folder)) && (!q || `${d.title} ${d.doctor} ${d.text} ${(d.tags || []).join(' ')}`.toLowerCase().includes(q)));
     if (!shown.length) list.append(h('div', { class: 'empty' }, docs.length ? 'Nichts gefunden.' : 'Noch keine Dokumente. Scanne einen Befund oder importiere eine Datei.'));
     for (const d of shown) {
       const a = d._ab ?? (d._ab = analyze(d.text || '', kb).abnormal.length);
       list.append(h('button', { class: 'card doc', onclick: () => go('doc', d.id) },
         h('div', { class: 'row between' }, h('strong', {}, d.title || 'Ohne Titel'), h('span', { class: 'chip' }, d.category || '')),
-        h('div', { class: 'muted small' }, [de(d.date), d.doctor].filter(Boolean).join(' · ') || ' '),
+        h('div', { class: 'muted small' }, [d.folder && '🗂 ' + d.folder, d.storage && 'Original: ' + d.storage, d.needsReview && '🔍 noch prüfen'].filter(Boolean).join(' · ') || ' '),
         ocrJobs.has(d.id) ? h('div', { class: 'small warn' }, 'Texterkennung läuft …') : null,
         a ? h('div', { class: 'small hi' }, `${a} auffällige${a > 1 ? '' : 'r'} Wert${a > 1 ? 'e' : ''}`) : null));
     }
@@ -272,10 +280,15 @@ function docsView() {
       h('button', { onclick: summaryDialog }, '🩺 Zusammenfassung')),
     h('div', { class: 'row' },
       h('input', { type: 'search', placeholder: 'Suchen …', value: docFilter.q, oninput: (e) => { docFilter.q = e.target.value; draw(); } }),
-      h('select', { onchange: (e) => { docFilter.cat = e.target.value; draw(); } }, h('option', { value: '' }, 'Alle'), CATS.map((c) => h('option', { value: c, selected: docFilter.cat === c }, c)))),
+      h('select', { onchange: (e) => { docFilter.cat = e.target.value; draw(); } }, h('option', { value: '' }, 'Alle Arten'), CATS.map((c) => h('option', { value: c, selected: docFilter.cat === c }, c)))),
+    h('div', { class: 'row wrap folders' },
+      [['', 'Alle Ordner'], ...allFolders().map((f) => [f, `🗂 ${f} (${docs.filter((d) => d.folder === f).length})`]), ['_none', 'Ohne Ordner']].map(([v, l]) => h('button', { class: 'small' + (docFilter.folder === v ? ' primary' : ''), onclick: () => { docFilter.folder = v; render(); } }, l)),
+      h('button', { class: 'small ghost', onclick: async () => { if (await askFolderName()) render(); } }, '+ Ordner')),
     list);
 }
 
+// Titel nach Muster „Datum – Absender – Art“ (Datum = Datum des Briefs)
+function autoTitle(d) { return [d.date, d.doctor || 'Absender unbekannt', d.category || 'Dokument'].join(' – '); }
 async function newDoc(fields, blobs = []) {
   const d = { id: S.uid(), type: 'doc', title: 'Neues Dokument', date: today(), category: 'Befund', doctor: '', text: '', notes: [], blobs, anonMap: {}, createdAt: Date.now(), ...fields };
   await save(d);
@@ -310,9 +323,12 @@ async function runOcrForDoc(doc, sources) {
     if (d) {
       d.text = ((d.text ? d.text + '\n\n' : '') + text.trim()).trim();
       if (!d.bmp && (d.category === 'Befund' || !d.category)) d.category = detectCategory(d.text);
-      const dm = /\b(\d{1,2})\.(\d{1,2})\.(20\d{2})\b/.exec(d.text);
-      if (dm && d.date === today()) d.date = `${dm[3]}-${dm[2].padStart(2, '0')}-${dm[1].padStart(2, '0')}`;
+      if (!d.dateEdited) { const ld = detectLetterDate(d.text, { birthDate: profile().birthDate || '', today: today() }); if (ld) d.date = ld; }
+      if (!d.doctor) d.doctor = detectSender(d.text);
+      if (!d.titleEdited) d.title = autoTitle(d);
       delete d._ab;
+      // Gescannte Fotos erst löschen, wenn der Text geprüft wurde (Tab „Prüfen“)
+      if (sources.some((s) => s.scanId)) { d.needsReview = true; docTab = 'pruefen'; }
       await save(d);
     }
   } catch (e) {
@@ -404,7 +420,13 @@ function docView(id) {
   const d = getItem(id);
   if (!d) return h('p', {}, 'Dokument nicht gefunden.');
   const field = (label, el) => h('label', { class: 'field' }, h('span', {}, label), el);
-  const upd = (k) => async (e) => { d[k] = e.target.value; delete d._ab; await save(d); };
+  const upd = (k) => async (e) => {
+    d[k] = e.target.value; delete d._ab;
+    if (k === 'title') d.titleEdited = true;
+    if (k === 'date') d.dateEdited = true;
+    if (!d.titleEdited && ['date', 'doctor', 'category'].includes(k)) { d.title = autoTitle(d); await save(d); render(); return; }
+    await save(d);
+  };
   const head = h('div', { class: 'card' },
     h('button', { class: 'link', onclick: () => go('docs') }, '← Alle Dokumente'),
     field('Titel', h('input', { value: d.title, onchange: upd('title') })),
@@ -412,16 +434,21 @@ function docView(id) {
       field('Datum', h('input', { type: 'date', value: d.date, onchange: upd('date') })),
       field('Art', h('select', { onchange: upd('category') }, CATS.map((c) => h('option', { selected: d.category === c }, c)))),
       field('Arzt / Praxis', h('input', { value: d.doctor || '', onchange: upd('doctor') }))),
+    field('🗂 Ordner in der App', h('select', { onchange: async (e) => { let v = e.target.value; if (v === '_new') { v = await askFolderName(); if (!v) { render(); return; } } d.folder = v; await save(d); render(); } },
+      h('option', { value: '' }, '– kein Ordner –'), allFolders().map((f) => h('option', { value: f, selected: d.folder === f }, f)), h('option', { value: '_new' }, '+ Neuer Ordner …'))),
+    field('📂 Ablageort des Papier-Originals', h('input', { value: d.storage || '', placeholder: 'z. B. Ordner Blau, Fach 2', onchange: upd('storage') })),
+    d.needsReview && !ocrJobs.has(d.id) ? h('div', { class: 'note' }, '🔍 Bitte den erkannten Text mit dem Foto vergleichen und auf „Geprüft“ tippen.', h('button', { class: 'small primary', onclick: () => { docTab = 'pruefen'; render(); } }, 'Jetzt prüfen')) : null,
+    d.scansRemoved ? h('p', { class: 'small muted' }, `${d.scansRemoved} Foto(s) nach der Prüfung gelöscht – nur der Text ist gespeichert.`) : null,
     ocrJobs.has(d.id) ? h('p', { class: 'warn', id: 'ocr-status' }, 'Texterkennung läuft … (App bitte geöffnet lassen)') : null);
-  const tabs = [['erklaerung', 'Erklärung'], ['text', 'Text'], ['seiten', `Seiten (${(d.blobs || []).length})`], ['anonym', 'Anonymisieren'], ['notizen', `Notizen (${(d.notes || []).length})`]];
+  const tabs = [...(d.needsReview ? [['pruefen', '🔍 Prüfen']] : []), ['erklaerung', 'Erklärung'], ['text', 'Text'], ['seiten', `Seiten (${(d.blobs || []).length})`], ['anonym', 'Anonymisieren'], ['notizen', `Notizen (${(d.notes || []).length})`]];
   const body = h('div', {});
   const tabbar = h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: docTab === k ? 'on' : '', onclick: () => { docTab = k; render(); } }, l)));
-  body.append(({ erklaerung: tabExplain, text: tabText, seiten: tabPages, anonym: tabAnon, notizen: tabNotes }[docTab] || tabExplain)(d));
+  body.append(({ pruefen: tabReview, erklaerung: tabExplain, text: tabText, seiten: tabPages, anonym: tabAnon, notizen: tabNotes }[docTab] || tabExplain)(d));
   const actions = h('div', { class: 'row wrap' },
     h('button', { onclick: () => addPages(d) }, '📷 Seiten hinzufügen'),
     h('button', { onclick: () => shareSealed([d]) }, '🔐 Verschlüsselt exportieren'),
     h('button', { class: 'danger', onclick: async () => { if (await confirmBox('Dokument löschen?', 'Das Dokument und alle Seiten werden endgültig gelöscht.', 'Löschen')) { await remove(d); go('docs'); } } }, '🗑 Löschen'));
-  return h('section', {}, head, tabbar, body, actions);
+  return h('section', {}, head, contactSuggestion(d), tabbar, body, actions);
 }
 
 // Kennzeichnung der Herkunft: geprüft / nicht bestätigt / eigener Eintrag
@@ -432,6 +459,17 @@ function qb(x) {
 }
 function disclaimer() {
   return h('div', { class: 'note' }, '⚠️ Automatische Offline-Erklärung, vereinfacht und ohne Gewähr. Sie ersetzt keine ärztliche Beratung. Bei Fragen oder Beschwerden bitte ärztlich abklären. Einträge mit „nicht durch Quelle bestätigt“ stammen aus dem Grundwissen der App und sind noch nicht gegen offizielle Quellen geprüft.');
+}
+// Absender als Kontakt vorschlagen (nur wenn noch nicht vorhanden)
+function contactSuggestion(d) {
+  if (!d.doctor || d.contactDismissed) return null;
+  const known = byType('contact').find((c) => c.name.toLowerCase() === d.doctor.toLowerCase());
+  if (known) return h('p', { class: 'small muted' }, '📇 Kontakt: ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); editContact(known); } }, known.name), known.phone ? ' · ' + known.phone : '');
+  const ci = detectContactInfo(d.text);
+  const role = /klinik|krankenhaus|hospital|spital/i.test(d.doctor) ? 'Krankenhaus/Klinik' : /labor|radiolog|institut/i.test(d.doctor) ? 'Labor/Radiologie' : 'Facharzt/Fachärztin';
+  return h('div', { class: 'note' }, `📇 Absender „${d.doctor}“ ist noch nicht in deinen Kontakten.${ci.phone ? ' Erkannt: Tel. ' + ci.phone : ''}`,
+    h('div', { class: 'row wrap' }, h('button', { class: 'small primary', onclick: () => editContact({ name: d.doctor, role, ...ci, note: 'Aus Dokument übernommen – bitte prüfen' }) }, 'Als Kontakt speichern'),
+      h('button', { class: 'small ghost', onclick: async () => { d.contactDismissed = true; await save(d); render(); } }, 'Nein danke')));
 }
 function tabExplain(d) {
   if (!d.text?.trim()) return h('div', { class: 'empty' }, ocrJobs.has(d.id) ? 'Der Text wird gerade erkannt …' : 'Noch kein Text vorhanden. Unter „Text“ eintippen oder Seiten scannen.');
@@ -471,6 +509,35 @@ function tabExplain(d) {
       h('button', { onclick: () => { lz.docIds = [d.id]; go('laufzettel'); } }, '📝 In Laufzettel übernehmen'),
       h('button', { onclick: () => { wissenPrefill = { kind: 'term', t: '' }; go('wissen'); } }, '➕ Begriff ergänzen')));
 }
+// Prüfen: Foto und erkannter Text nebeneinander, Zahlen/Werte hervorgehoben
+function tabReview(d) {
+  if (ocrJobs.has(d.id)) return h('div', { class: 'empty' }, 'Der Text wird gerade erkannt …');
+  const imgs = h('div', { class: 'review-imgs' });
+  (async () => { for (const b of (d.blobs || []).filter((x) => x.mime.startsWith('image/'))) { const x = await S.getBlob(b.id); if (!x) continue; const u = URL.createObjectURL(new Blob([x.bytes], { type: x.mime })); imgs.append(h('img', { src: u, onload: () => setTimeout(() => URL.revokeObjectURL(u), 60000) })); } })();
+  const ta = h('textarea', { class: 'big', value: d.text || '' });
+  let timer;
+  ta.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(async () => { d.text = ta.value; delete d._ab; await save(d); render(); }, 1200); });
+  const a = analyze(d.text || '', kb);
+  const labs = a.labs.length ? h('table', { class: 'tbl' }, h('tr', {}, h('th', {}, 'Wert'), h('th', {}, 'Erkannt'), h('th', {}, 'Zeile im Text')),
+    a.labs.map((l) => h('tr', { class: l.status === 'unklar' ? 'unklar' : '' }, h('td', {}, l.name), h('td', {}, `${l.raw} ${l.unit}`, l.status === 'unklar' ? h('div', { class: 'small' }, '⚠️ Einheit ungewöhnlich – bitte prüfen') : null), h('td', { class: 'small' }, l.line)))) : null;
+  const keep = !!settings().keepScans;
+  return h('div', {},
+    h('p', { class: 'small muted' }, 'Vergleiche den Text mit dem Foto, besonders Zahlen, Einheiten und Datum. Fehler direkt im Text korrigieren.'),
+    h('div', { class: 'review' }, imgs, h('div', {}, ta)),
+    labs ? h('details', { class: 'card', open: true }, h('summary', {}, `🧪 Erkannte Werte (${a.labs.length}) – bitte mit dem Papier vergleichen`), labs) : null,
+    h('div', { class: 'row wrap' }, h('button', { class: 'primary', onclick: async () => {
+      d.text = ta.value;
+      const scans = (d.blobs || []).filter((b) => /^scan-/.test(b.name || ''));
+      if (!keep && scans.length) {
+        if (!(await confirmBox('Geprüft – Fotos löschen?', `Der Text bleibt gespeichert. Die ${scans.length} Foto(s) werden endgültig gelöscht. Das Papier-Original bewahrst du selbst auf${d.storage ? ' (' + d.storage + ')' : ''}.`, 'Geprüft, Fotos löschen', 'primary'))) return;
+        for (const b of scans) await S.deleteBlob(b.id);
+        d.blobs = d.blobs.filter((b) => !scans.includes(b));
+        d.scansRemoved = (d.scansRemoved || 0) + scans.length;
+      }
+      d.needsReview = false; d.reviewed = today(); delete d._ab; await save(d);
+      docTab = 'erklaerung'; toast('Gespeichert.'); render();
+    } }, keep ? '✓ Geprüft' : '✓ Geprüft – Fotos löschen')));
+}
 function tabText(d) {
   const ta = h('textarea', { class: 'big', value: d.text || '', placeholder: 'Text des Dokuments oder eigene Notiz …' });
   let timer;
@@ -486,7 +553,7 @@ function tabText(d) {
 }
 function tabPages(d) {
   const wrap = h('div', { class: 'pages' });
-  if (!(d.blobs || []).length) wrap.append(h('div', { class: 'empty' }, 'Keine Seiten/Bilder gespeichert.'));
+  if (!(d.blobs || []).length) wrap.append(h('div', { class: 'empty' }, d.scansRemoved ? `Die Fotos wurden nach der Prüfung gelöscht.${d.storage ? ' Papier-Original: ' + d.storage + '.' : ' Tipp: oben den Ablageort des Papier-Originals eintragen.'}` : 'Keine Seiten/Bilder gespeichert.'));
   (async () => {
     for (const b of d.blobs || []) {
       const x = await S.getBlob(b.id);
@@ -600,7 +667,7 @@ function scannerView() {
       const bytes = new Uint8Array(await p.blob.arrayBuffer());
       const id = await S.putBlob(bytes, 'image/jpeg');
       blobs.push({ id, mime: 'image/jpeg', name: `scan-${blobs.length + 1}.jpg` });
-      srcs.push({ kind: 'img', bytes, mime: 'image/jpeg' });
+      srcs.push({ kind: 'img', bytes, mime: 'image/jpeg', scanId: id });
       URL.revokeObjectURL(p.url);
     }
     scanPages = [];
@@ -611,7 +678,7 @@ function scannerView() {
     const mode = scanMode; scanMode = null;
     if (mode === 'medplan') { d.category = 'Medikation'; d.title = 'Medikationsplan ' + new Date().toLocaleDateString('de-DE'); await save(d); }
     runOcrForDoc(d, srcs).then(() => { if (mode === 'medplan' && view === 'doc' && viewArg === d.id) importMedsFromDoc(getItem(d.id)); });
-    docTab = mode === 'medplan' ? 'erklaerung' : 'text'; go('doc', d.id);
+    docTab = mode === 'medplan' ? 'erklaerung' : 'pruefen'; go('doc', d.id);
   };
   const fromFile = async () => {
     const files = await pickFile('image/*', true);
@@ -1046,7 +1113,7 @@ async function editContact(c = null) {
   const i = (k, label, attrs = {}) => h('label', { class: 'field' }, h('span', {}, label), h('input', { ...attrs, value: x[k] || '', oninput: (e) => { x[k] = e.target.value; } }));
   const ok = await modal(c && c.id ? 'Kontakt bearbeiten' : 'Neuer Kontakt', h('div', {},
     h('label', { class: 'field' }, h('span', {}, 'Art'), h('select', { onchange: (e) => { x.role = e.target.value; } }, ROLES.map((r) => h('option', { selected: x.role === r }, r)))),
-    i('name', 'Name (Praxis, Klinik, Kasse …)'), i('person', 'Ansprechperson / Fachrichtung'), i('phone', 'Telefon', { type: 'tel' }), i('email', 'E-Mail', { type: 'email' }),
+    i('name', 'Name (Praxis, Klinik, Kasse …)'), i('person', 'Ansprechperson / Fachrichtung'), i('phone', 'Telefon', { type: 'tel' }), i('fax', 'Fax', { type: 'tel' }), i('email', 'E-Mail', { type: 'email' }),
     i('address', 'Adresse'), i('hours', 'Sprechzeiten / Erreichbarkeit'), i('note', 'Notiz (z. B. Patientennummer, Station, Mitgliedsnummer)')),
   [{ label: 'Speichern', fn: () => !!x.name }]);
   if (ok) { await save(x); render(); }
@@ -1142,6 +1209,48 @@ function exportPack() {
   download(new Blob([JSON.stringify({ app: 'meine-gesundheit', kind: 'kb-pack', name: 'Eigene Einträge', version: today(), entries }, null, 2)], { type: 'application/json' }), 'wissen-eigene-eintraege.json');
 }
 
+// Anonyme Zusammenfassung: nur medizinische Inhalte, keine Namen, Adressen, Ärzte, Kliniken; Daten nur Monat/Jahr
+function anonSummaryText(opt) {
+  const p = profile();
+  const extra = [...byType('contact').map((c) => c.name), ...byType('doc').map((d) => d.doctor), p.gp, p.emergency].filter((x) => x && x.length > 2);
+  const anon = (t) => anonymize(String(t || ''), { profile: p, enabled: Object.fromEntries(DETECTORS.map((x) => [x.id, true])), extra, map: {} }).text;
+  const my = (iso) => (iso ? iso.slice(5, 7) + '/' + iso.slice(0, 4) : '');
+  const L = [];
+  const age = p.birthDate ? Math.floor((Date.now() - new Date(p.birthDate)) / 31557600000) : null;
+  L.push('Anonyme Gesundheitsübersicht (selbst zusammengestellt, ohne persönliche Daten)');
+  if (age != null) L.push(`Alter: ca. ${Math.round(age / 5) * 5} Jahre`);
+  const diag = (p.diagnoses || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  const docs = byType('doc').filter((d) => d.category !== 'Recherche').sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const icd = new Map();
+  for (const d of docs) for (const c of analyze(d.text || '', kb).icd) if (c.zusatz !== 'ausgeschlossen' && !icd.has(c.code)) icd.set(c.code, `${c.code}${c.zusatz ? ' (' + c.zusatz + ')' : ''}: ${c.common || c.chapter}`);
+  if (diag.length || icd.size) { L.push('', 'Diagnosen / Vorerkrankungen:'); diag.forEach((x) => L.push('- ' + anon(x))); [...icd.values()].forEach((x) => L.push('- ' + x)); }
+  if (p.allergies) L.push('', 'Allergien / Unverträglichkeiten: ' + anon(p.allergies));
+  if (p.surgeries) { L.push('', 'Operationen / Klinikaufenthalte:'); p.surgeries.split('\n').filter(Boolean).forEach((x) => L.push('- ' + anon(x))); }
+  if (p.implants) L.push('', 'Implantate: ' + anon(p.implants));
+  const meds = byType('med');
+  if (meds.length) { L.push('', 'Aktuelle Medikamente:'); meds.forEach((m) => L.push(`- ${m.name}${m.dose ? ' ' + m.dose : ''}${m.schedule ? ', ' + m.schedule : ''}${m.reason ? ' (wegen: ' + anon(m.reason) + ')' : ''}`)); }
+  if (opt.labs) {
+    const hist = new Map();
+    for (const d of docs) for (const l of analyze(d.text || '', kb).labs) { if (!hist.has(l.name)) hist.set(l.name, []); hist.get(l.name).push(`${my(d.date)}: ${l.raw} ${l.unit}${l.status === 'hoch' ? ' (hoch)' : l.status === 'niedrig' ? ' (niedrig)' : ''}`); }
+    if (hist.size) { L.push('', `Laborwerte im Verlauf (Normbereich laut Labor in Klammern markiert):`); for (const [n, v] of hist) L.push(`- ${n}: ${v.join('; ')}`); }
+  }
+  if (opt.symptoms) { const sy = byType('diary').filter((x) => x.date >= new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)); if (sy.length) { L.push('', 'Beschwerden (letzte 30 Tage):'); sy.forEach((x) => L.push(`- ${anon(x.text)}${x.severity ? ' (' + x.severity + '/10)' : ''}`)); } }
+  if (opt.question) L.push('', 'Meine Frage: ' + anon(opt.question));
+  return L.join('\n');
+}
+async function anonSummaryDialog() {
+  const o = { labs: true, symptoms: true, question: '' };
+  const out = h('textarea', { rows: 14 });
+  const upd = () => { out.value = anonSummaryText(o); };
+  const body = h('div', {},
+    h('p', { class: 'small muted' }, 'Enthält nur Diagnosen, Medikamente, Laborwerte und Beschwerden – keine Namen, Geburtsdatum, Adresse, Ärzte oder Kliniken. Datumsangaben nur als Monat/Jahr. Bitte trotzdem vor dem Absenden selbst durchlesen!'),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { o.labs = e.target.checked; upd(); } }), 'Laborwerte im Verlauf'),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { o.symptoms = e.target.checked; upd(); } }), 'Beschwerden der letzten 30 Tage'),
+    h('label', { class: 'field' }, h('span', {}, 'Deine Frage (optional)'), h('textarea', { rows: 2, oninput: (e) => { o.question = e.target.value; upd(); } })),
+    out);
+  upd();
+  await modal('🕶 Anonyme Zusammenfassung fürs Internet', body, [{ label: '📋 Kopieren', fn: async () => { await copyText(out.value); toast('Kopiert – wird nach 60 Sekunden aus der Zwischenablage gelöscht.', 4000); return false; } }]);
+}
 function rechercheView() {
   const doc = { id: '_recherche', text: '', anonMap: (getItem('recherche-map') || {}).map || {} };
   const st = { enabled: Object.fromEntries(DETECTORS.map((x) => [x.id, x.on])) };
@@ -1151,6 +1260,7 @@ function rechercheView() {
   const res = h('div', { class: 'preview' });
   const saveMap = () => save({ id: 'recherche-map', type: 'anonmap', map: doc.anonMap });
   return h('section', {}, back(), h('h2', {}, 'Internet-Recherche ohne Persönliches'),
+    h('div', { class: 'card' }, h('strong', {}, 'Gesamtüberblick anonym teilen'), h('p', { class: 'small muted' }, 'Diagnosen, Medikamente und Laborverlauf als Text ohne persönliche Daten – z. B. um online oder eine KI etwas zu fragen. Die Antwort kannst du unten zurückholen und speichern.'), h('button', { class: 'primary', onclick: anonSummaryDialog }, '🕶 Anonyme Zusammenfassung erstellen')),
     h('p', { class: 'muted small' }, 'Für einzelne Dokumente gibt es das auch direkt im Dokument unter „Anonymisieren“.'),
     inp, h('button', { class: 'primary', onclick: async () => { const r = anonymize(inp.value, { profile: profile(), enabled: st.enabled, map: doc.anonMap }); out.value = r.text; await saveMap(); } }, '🕶 Anonymisieren'),
     out, h('button', { onclick: async () => { await copyText(out.value); toast('Kopiert.'); } }, '📋 Kopieren'),
@@ -1283,7 +1393,8 @@ function einstellungenView() {
   return h('section', {}, back(), h('h2', {}, 'Sicherheit & Einstellungen'),
     h('div', { class: 'card' },
       h('label', { class: 'field' }, h('span', {}, 'Automatisch sperren nach (Minuten ohne Bedienung)'), h('select', { onchange: async (e) => { s.autolock = +e.target.value; await save(s); } }, [1, 2, 5, 10, 15, 30].map((m) => h('option', { value: m, selected: s.autolock === m }, m)))),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.lockOnHide, onchange: async (e) => { s.lockOnHide = e.target.checked; await save(s); } }), 'Sperren, wenn die App länger als 1 Minute im Hintergrund war')),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.lockOnHide, onchange: async (e) => { s.lockOnHide = e.target.checked; await save(s); } }), 'Sperren, wenn die App länger als 1 Minute im Hintergrund war'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!s.keepScans, onchange: async (e) => { s.keepScans = e.target.checked; await save(s); } }), 'Gescannte Fotos behalten (Standard: aus – nach „Geprüft“ bleibt nur der Text, das Papier-Original hast du ja)')),
     securityCard(),
     h('div', { class: 'card' }, h('strong', {}, 'App-Passwort ändern'),
       h('button', { onclick: async () => {

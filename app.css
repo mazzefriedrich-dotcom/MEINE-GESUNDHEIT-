@@ -118,3 +118,10 @@ figure { margin: 8px 0; }
 .chip.unv { background: #fff7e6; border-color: #f0c36d; color: #8a5a00; }
 .chip.ok { background: #e8f6ef; border-color: #7cc7a0; color: #1d6b45; }
 @media (prefers-color-scheme: dark) { .chip.unv { background: #3a2c10; color: #f3cf86; border-color: #7a5a1c; } .chip.ok { background: #12301f; color: #9fe0bd; border-color: #2e6b4a; } }
+.review { display: grid; grid-template-columns: 1fr; gap: 10px; }
+@media (min-width: 760px) { .review { grid-template-columns: 1fr 1fr; } }
+.review-imgs { max-height: 70vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.review-imgs img { width: 100%; display: block; margin-bottom: 6px; }
+.review textarea.big { min-height: 50vh; }
+tr.unklar td { background: #fff7e6; }
+.folders { margin: 6px 0; }

@@ -1,6 +1,6 @@
 // Service Worker: speichert die App-Dateien, damit sie komplett offline läuft.
 // Er speichert KEINE persönlichen Daten und lädt nie etwas von fremden Servern.
-const VERSION = 'mg-v11';
+const VERSION = 'mg-v14';
 const FILES = [
   './', 'index.html', 'notfall.html', 'app.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/app.js', 'js/store.js', 'js/knowledge.js', 'js/knowledge2.js', 'js/analyze.js', 'js/verified.js', 'js/anon.js', 'js/ics.js', 'js/importers.js', 'js/pdfgen.js',

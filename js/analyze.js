@@ -208,6 +208,52 @@ export function analyze(text, kb) {
   return { terms, abbr: abbr.filter((a) => a.t.length > 1), labs, abnormal, icd, meds, interactions: interactionsFor(meds), notes, decoded, actions };
 }
 
+// Briefdatum finden: Geburtsdaten und Zukunft ausschließen, „Datum:“ / „Ort, den …“ bevorzugen, sonst das neueste Datum
+export function detectLetterDate(text, { birthDate = '', today = new Date().toISOString().slice(0, 10) } = {}) {
+  const t = String(text || '');
+  const re = /\b(\d{1,2})\.\s?(\d{1,2})\.\s?((?:19|20)\d{2})\b/g;
+  const found = [];
+  let m;
+  while ((m = re.exec(t))) {
+    const iso = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    if (+m[2] < 1 || +m[2] > 12 || +m[1] < 1 || +m[1] > 31) continue;
+    const before = t.slice(Math.max(0, m.index - 25), m.index).toLowerCase();
+    if (/geb\.?|geboren|geburt|\*\s*$/.test(before) || iso === birthDate || iso > today) continue;
+    const strong = /(datum|den|vom|am)\s*:?\s*$/.test(before) || /,\s*$/.test(before);
+    found.push({ iso, strong, pos: m.index });
+  }
+  if (!found.length) return '';
+  const head = found.filter((f) => f.strong && f.pos < 1500);
+  if (head.length) return head[0].iso;
+  return found.map((f) => f.iso).sort().pop();
+}
+// Absender (Klinik/Praxis/Arzt) aus dem Briefkopf
+export function detectSender(text) {
+  const lines = String(text || '').split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter((l) => l.length > 3).slice(0, 30);
+  const inst = /\b(Universitätsklinikum|Uniklinik\w*|Klinikum|Klinik|Kliniken|Krankenhaus|Hospital|Spital|MVZ|Medizinisches Versorgungszentrum|Gemeinschaftspraxis|Praxis|Labor(?:praxis|zentrum|gemeinschaft)?|Radiologie(?:zentrum|praxis)?|Institut)\b/i;
+  for (const l of lines) {
+    if (/patient|versichert|geb\.|anschrift des|herrn|frau /i.test(l)) continue;
+    const m = inst.exec(l);
+    if (m) return l.slice(m.index).replace(/[|•·,;].*$/, '').trim().slice(0, 45);
+  }
+  for (const l of lines) {
+    const m = /\bDr\.\s*(?:med\.\s*(?:dent\.\s*)?)?[A-ZÄÖÜ][a-zäöüß-]+(?:\s+[A-ZÄÖÜ][a-zäöüß-]+)?/.exec(l);
+    if (m && !/patient|herrn|frau /i.test(l)) return m[0].trim();
+  }
+  return '';
+}
+// Kontaktdaten aus dem Briefkopf (oberer Teil und Fußzeile)
+export function detectContactInfo(text) {
+  const lines = String(text || '').split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const zone = [...lines.slice(0, 30), ...lines.slice(-12)].filter((l) => !/patient|versichert|geb\.|herrn |frau /i.test(l)).join('\n');
+  const num = (re) => { const m = re.exec(zone); return m ? m[1].replace(/[^\d+/ ()-]/g, '').replace(/\s+/g, ' ').trim() : ''; };
+  const phone = num(/(?:Tel(?:efon)?\.?|Fon|☎)\s*:?\s*((?:\+?\d[\d ()/-]{5,}\d))/i);
+  const fax = num(/Fax\.?\s*:?\s*((?:\+?\d[\d ()/-]{5,}\d))/i);
+  const em = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.exec(zone);
+  const st = /([A-ZÄÖÜ][\wäöüß.-]*(?: [\wäöüß.-]+)*?(?:str\.|straße|strasse|weg|allee|platz|ring|gasse|damm) ?\d+ ?[a-z]?)\b/i.exec(zone);
+  const pl = /\b(\d{5}) +([A-ZÄÖÜ][\wäöüß-]+(?: [A-ZÄÖÜ][\wäöüß-]+)?)/.exec(zone);
+  return { phone, fax, email: em ? em[0] : '', address: [st && st[1], pl && `${pl[1]} ${pl[2]}`].filter(Boolean).join(', ') };
+}
 export function detectCategory(text) {
   const t = text.toLowerCase();
   if (/(laborbefund|referenzbereich|normbereich|blutbild|leukozyten|kreatinin)/.test(t)) return 'Labor';
