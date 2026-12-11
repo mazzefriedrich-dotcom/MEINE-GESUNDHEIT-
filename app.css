@@ -125,3 +125,4 @@ figure { margin: 8px 0; }
 .review textarea.big { min-height: 50vh; }
 tr.unklar td { background: #fff7e6; }
 .folders { margin: 6px 0; }
+.scrollx { overflow-x: auto; } td.hoch { color: #b42318; font-weight: 600; } td.niedrig { color: #1d4ed8; font-weight: 600; }

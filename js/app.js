@@ -5,7 +5,7 @@ import { anonymize, deanonymize, DETECTORS, countPlaceholders } from './anon.js'
 import { buildICS } from './ics.js';
 import { VERIFIED } from './verified.js';
 import { ocrImage, prepareImage, pdfToText, fhirToDocs, renderPdfPages, stopOcr, decodeDataMatrix, parseBMP, bmpToText } from './importers.js';
-import { laufzettelPDF, reportPDF, medPlanPDF, pharmacyPDF, contactsPDF, summaryPDF } from './pdfgen.js';
+import { laufzettelPDF, reportPDF, medPlanPDF, pharmacyPDF, contactsPDF, labTrendPDF, summaryPDF } from './pdfgen.js';
 
 // ---------------- Hilfsfunktionen ----------------
 const $ = (s, r = document) => r.querySelector(s);
@@ -905,12 +905,39 @@ async function summaryDialog() {
   if (ok) shareOrDownload(await makeSummary(o), `Gesundheits-Zusammenfassung_${today()}.pdf`);
 }
 
+// ---------------- Laborverlauf ----------------
+function labTrendData() {
+  const docs = byType('doc').filter((d) => d.date);
+  const rows = new Map(); const dates = new Set();
+  for (const d of docs) for (const l of analyze(d.text || '', kb).labs) {
+    dates.add(d.date);
+    if (!rows.has(l.key)) rows.set(l.key, { name: l.name, unit: l.unit, norm: '', vals: {}, order: rows.size });
+    const r = rows.get(l.key);
+    if (!r.vals[d.date] || d.date) r.vals[d.date] = { raw: l.raw, status: l.status, doc: d.id };
+    if (l.refSrc === 'Normbereich laut Dokument' || !r.norm) r.norm = `${String(l.lo).replace('.', ',')}–${l.hi === Infinity ? '…' : String(l.hi).replace('.', ',')}${l.refSrc === 'Normbereich laut Dokument' ? '' : ' (Richtwert)'}`;
+  }
+  return { dates: [...dates].sort(), rows: [...rows.values()].sort((a, b) => a.name.localeCompare(b.name, 'de')) };
+}
+function laborView() {
+  const z = labTrendData();
+  if (!z.rows.length) return h('section', {}, back(), h('h2', {}, 'Laborwerte im Verlauf'), h('div', { class: 'empty' }, 'Noch keine Laborwerte erkannt. Scanne oder importiere einen Laborbefund.'));
+  return h('section', {}, back(), h('h2', {}, 'Laborwerte im Verlauf'),
+    h('p', { class: 'small muted' }, 'Automatisch aus deinen Befunden gelesen (Datum = Briefdatum). ▲ hoch, ▼ niedrig. Tippe auf einen Wert, um den Befund zu öffnen.'),
+    h('div', { class: 'row wrap' }, h('button', { class: 'primary', onclick: async () => { const p = profile(); shareOrDownload(await labTrendPDF({ ...z, person: [p.firstName, p.lastName].filter(Boolean).join(' ') }), `Laborverlauf_${today()}.pdf`); } }, '📄 Als PDF')),
+    h('div', { class: 'scrollx' }, h('table', { class: 'tbl' },
+      h('tr', {}, h('th', {}, 'Wert'), z.dates.map((d) => h('th', {}, de(d))), h('th', {}, 'Norm')),
+      z.rows.map((r) => h('tr', {}, h('td', {}, r.name, r.unit ? h('div', { class: 'small muted' }, r.unit) : null),
+        z.dates.map((d) => { const v = r.vals[d]; return h('td', { class: v ? v.status : '' }, v ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); go('doc', v.doc); } }, v.raw + (v.status === 'hoch' ? ' ▲' : v.status === 'niedrig' ? ' ▼' : '')) : ''); }),
+        h('td', { class: 'small' }, r.norm))))));
+}
+
 function mehrView() {
   const tile = (v, icon, title, sub) => h('button', { class: 'card tile', onclick: () => go(v) }, h('span', { class: 'ti' }, icon), h('div', {}, h('strong', {}, title), h('div', { class: 'small muted' }, sub)));
   return h('section', {},
     h('button', { class: 'card tile highlight', onclick: summaryDialog }, h('span', { class: 'ti' }, '🩺'), h('div', {}, h('strong', {}, 'Gesundheits-Zusammenfassung drucken'), h('div', { class: 'small muted' }, 'Für Krankenhaus, Notaufnahme oder neue Ärzte – immer aktuell'))),
     tile('profil', '👤', 'Profil & Vorerkrankungen', 'Für Laufzettel und Anonymisierung'),
     tile('kontakte', '📇', 'Wichtige Kontakte', `${byType('contact').length} Einträge · Hausarzt, Kliniken, Kasse, Notfall`),
+    tile('labor', '🧪', 'Laborwerte im Verlauf', 'Tabelle über alle Befunde, auch als PDF'),
     tile('meds', '💊', 'Meine Medikamente', `${byType('med').length} Einträge · Wechselwirkungs-Check`),
     tile('tagebuch', '📓', 'Beschwerde-Tagebuch', `${byType('diary').length} Einträge`),
     tile('wissen', '📚', 'Wissen & Begriffe', 'Nachschlagen, eigene Einträge, Updates'),
@@ -1461,7 +1488,7 @@ function infoView() {
     h('p', { class: 'small muted' }, 'Version ' + KB_VERSION));
 }
 
-const VIEWS = { kontakte: kontakteView, epa: epaView, docs: docsView, doc: docView, laufzettel: laufzettelView, termine: termineView, mehr: mehrView, profil: profilView, meds: medsView, tagebuch: tagebuchView, wissen: wissenView, recherche: rechercheView, sicherung: sicherungView, einstellungen: einstellungenView, info: infoView };
+const VIEWS = { labor: laborView, kontakte: kontakteView, epa: epaView, docs: docsView, doc: docView, laufzettel: laufzettelView, termine: termineView, mehr: mehrView, profil: profilView, meds: medsView, tagebuch: tagebuchView, wissen: wissenView, recherche: rechercheView, sicherung: sicherungView, einstellungen: einstellungenView, info: infoView };
 
 // ---------------- Start ----------------
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

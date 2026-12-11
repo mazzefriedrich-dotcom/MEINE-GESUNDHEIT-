@@ -222,6 +222,18 @@ export async function pharmacyPDF(z) {
   return w.blob();
 }
 
+export async function labTrendPDF(z) {
+  await ready();
+  const w = new Writer('Laborverlauf');
+  w.h1('Meine Laborwerte im Verlauf', `Stand ${new Date().toLocaleDateString('de-DE')}${z.person ? ' – ' + z.person : ''}`);
+  w.p('„hoch“/„niedrig“ = außerhalb des Normbereichs. Normbereich laut Befund, sonst Richtwert der App (nicht durch Quelle bestätigt).', { size: 8 });
+  const cols = z.dates.slice(-5);
+  const wName = 0.22, wNorm = 0.16, wc = (1 - wName - wNorm) / Math.max(cols.length, 1);
+  w.table(['Wert', ...cols.map(de), 'Normbereich'], z.rows.map((r) => ({ cells: [r.name + (r.unit ? ` (${r.unit})` : ''), ...cols.map((d) => { const v = r.vals[d]; return v ? `${v.raw}${v.status === 'hoch' ? ' (hoch)' : v.status === 'niedrig' ? ' (niedrig)' : ''}` : ''; }), r.norm], fill: cols.some((d) => ['hoch', 'niedrig'].includes(r.vals[d]?.status)) ? [253, 243, 232] : null })), [wName, ...cols.map(() => wc), wNorm]);
+  if (z.dates.length > 5) w.p(`Nur die letzten 5 Befunddaten gezeigt (insgesamt ${z.dates.length}).`, { size: 8 });
+  w.footer('Automatisch aus Befunden gelesen – bitte mit den Originalbefunden vergleichen. Erstellt mit „Meine Gesundheit“.');
+  return w.blob();
+}
 export async function contactsPDF(z) {
   await ready();
   const w = new Writer('Kontakte');
