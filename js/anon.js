@@ -3,6 +3,25 @@
 // später wieder mit den echten Angaben zusammengeführt werden können.
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Fehlertolerante Suche: Texterkennung verwechselt oft Buchstaben (Mül1er, MUELLER, Mu1ler, Sch0lz).
+// Für Wörter ab 4 Zeichen wird jedes Zeichen durch die typischen Verwechslungen ersetzt.
+const CONF = {
+  a: '(?:a|ä|ae|à|á|@)', ä: '(?:ä|ae|a)', o: '(?:o|0|ö|ó)', ö: '(?:ö|oe|o|0)', u: '(?:u|ü|v)', ü: '(?:ü|ue|u|ii|ü)',
+  i: '[i1l|!íì]', l: '[l1i|!I]', '1': '[1li|!]', '0': '[0o]', e: '[eéèc]', s: '[s5$]', ß: '(?:ß|ss|B|8)', b: '[b8]', g: '[g9q]',
+  m: '(?:m|rn|nn|ni)', n: '(?:n|ri)', rn: '(?:rn|m)', c: '[ce]', z: '[z2]', t: '[tf]', f: '[ft]', h: '[hb]', ' ': '[\\s.-]*', '-': '[\\s.-]*',
+};
+export function fuzzyPattern(word) {
+  const w = word.trim().toLowerCase();
+  if (w.length < 4) return esc(word.trim());
+  let out = '';
+  for (let i = 0; i < w.length; i++) {
+    if (w[i] === 'r' && w[i + 1] === 'n') { out += CONF.rn; i++; continue; }
+    out += CONF[w[i]] || esc(w[i]);
+  }
+  return out;
+}
+const fuzzyRe = (word) => new RegExp(`(?<![A-Za-zÄÖÜäöüß0-9])${fuzzyPattern(word)}(?![A-Za-zÄÖÜäöüß0-9])`, 'gi');
 const U = 'A-ZÄÖÜ';
 const Lw = 'a-zäöüß';
 
@@ -28,7 +47,6 @@ function profileValues(p) {
     add(`${d}.${m}.${y}`, 'GEBURTSDATUM'); add(`${+d}.${+m}.${y}`, 'GEBURTSDATUM'); add(`${d}.${m}.${y.slice(2)}`, 'GEBURTSDATUM');
   }
   add(p.street, 'ADRESSE'); add(p.city, 'ORT'); add(p.zip, 'PLZ'); add(p.insuranceNo, 'VERSICHERTENNR'); add(p.phone, 'TELEFON'); add(p.email, 'EMAIL');
-  for (const x of (p.extraTerms || '').split(/[,;\n]/)) add(x, 'PRIVAT');
   return vals.sort((a, b) => b[0].length - a[0].length);
 }
 
@@ -55,8 +73,10 @@ export function anonymize(text, { profile, enabled, extra = [], map = {} }) {
     });
   };
 
-  for (const x of extra) if (x.trim().length >= 2) rep(new RegExp(esc(x.trim()), 'gi'), 'PRIVAT');
-  if (on('profile')) for (const [v, cat] of profileValues(profile)) rep(new RegExp(`(?<![A-Za-zÄÖÜäöüß0-9])${esc(v)}(?![A-Za-zÄÖÜäöüß0-9])`, 'gi'), cat);
+  // Eigene Schwärz-Liste (Profil → „Immer schwärzen“) gilt IMMER, auch wenn andere Erkennungen ausgeschaltet sind
+  const own = [...extra, ...String(profile?.extraTerms || '').split(/[,;\n]/)].map((x) => x.trim()).filter((x) => x.length >= 2);
+  for (const x of [...new Set(own)].sort((a, b) => b.length - a.length)) rep(fuzzyRe(x), 'PRIVAT');
+  if (on('profile')) for (const [v, cat] of profileValues(profile)) rep(/^[\d.]+$/.test(v) || v.length < 4 ? new RegExp(`(?<![A-Za-zÄÖÜäöüß0-9])${esc(v)}(?![A-Za-zÄÖÜäöüß0-9])`, 'gi') : fuzzyRe(v), cat);
   if (on('contact')) {
     rep(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, 'EMAIL');
     rep(/(?:\+49|0049|\b0)[1-9][\d\s/()-]{5,}\d/g, 'TELEFON');

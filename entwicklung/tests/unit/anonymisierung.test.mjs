@@ -30,3 +30,14 @@ test('Rückübersetzung stellt die echten Angaben wieder her', () => {
   assert.ok(zurueck.includes('Erika Mustermann'));
   assert.ok(zurueck.includes('0123 4567890'));
 });
+
+test('Eigene Schwärz-Liste gilt immer und findet Lesefehler (Mül1er, MUELLER)', () => {
+  const { text, map } = A.anonymize('Frau Mül1er, Herr MUELLER und Müller. Mülheim und Kalium bleiben.', { profile: { extraTerms: 'Müller' }, enabled: {}, map: {} });
+  for (const weg of ['Mül1er', 'MUELLER', 'Müller']) assert.ok(!text.includes(weg), `„${weg}“ steht noch im Text`);
+  assert.ok(text.includes('Mülheim') && text.includes('Kalium'));
+  assert.equal(A.deanonymize(text, map), 'Frau Mül1er, Herr MUELLER und Müller. Mülheim und Kalium bleiben.');
+});
+test('Profilname wird auch mit Lesefehler erkannt', () => {
+  const { text } = A.anonymize('Patientin Erika Musterrnann', { profile: profil, enabled: alleAn, map: {} });
+  assert.ok(!/Muster/.test(text));
+});

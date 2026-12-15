@@ -631,13 +631,12 @@ function contactFromText(t) {
   c.note = rest.join(' ');
   return c;
 }
-const anonWords = () => settings().anonWords || [];
 async function memoAdd(text, src) {
   await save({ id: S.uid(), type: 'memo', text: text.trim(), src: src || '', date: today(), createdAt: Date.now() });
 }
 async function kiFrage(text, d) {
   const map = d?.anonMap || (getItem('recherche-map') || {}).map || {};
-  const r = anonymize(text, { profile: profile(), enabled: Object.fromEntries(DETECTORS.map((x) => [x.id, x.on])), extra: anonWords(), map });
+  const r = anonymize(text, { profile: profile(), enabled: Object.fromEntries(DETECTORS.map((x) => [x.id, x.on])), map });
   if (d) { d.anonMap = map; await save(d); } else await save({ id: 'recherche-map', type: 'anonmap', map });
   const ta = h('textarea', { rows: 8, value: r.text });
   const ok = await modal('Für KI-Frage – das wird geteilt', h('div', {},
@@ -748,6 +747,7 @@ function tabAnon(d) {
       DETECTORS.map((x) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.enabled[x.id], onchange: (e) => { st.enabled[x.id] = e.target.checked; } }), x.label)),
       h('label', { class: 'field' }, h('span', {}, 'Zusätzlich entfernen (durch Komma getrennt)'), h('input', { value: st.extra, placeholder: 'z. B. Arbeitgeber, Ortsteil, seltene Erkrankung …', oninput: (e) => { st.extra = e.target.value; } })),
       profile().lastName ? null : h('p', { class: 'small warn' }, 'Tipp: Trage unter Mehr → Profil deinen Namen, Geburtsdatum und Adresse ein. Dann werden diese überall zuverlässig erkannt.'),
+      h('p', { class: 'small muted' }, `🕶 Eigene Schwärz-Liste: ${String(profile().extraTerms || '').split(/[,;\n]/).filter((x) => x.trim()).length} Einträge – gilt immer (Mehr → Profil → „Immer schwärzen“).`),
       h('button', { class: 'primary', onclick: run }, '🕶 Anonymisieren')),
     out, info,
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.withPrompt, onchange: (e) => { st.withPrompt = e.target.checked; } }), 'Beim Kopieren eine Frage-Vorlage voranstellen'),
@@ -1199,7 +1199,7 @@ function profilView() {
       f('street', 'Straße und Hausnummer'), h('div', { class: 'grid2' }, f('zip', 'PLZ'), f('city', 'Ort')), f('email', 'E-Mail'),
       h('div', { class: 'grid2' }, f('insurer', 'Krankenkasse'), f('insuranceNo', 'Versichertennummer')),
       f('gp', 'Hausarzt / Hausärztin'), f('emergency', 'Notfallkontakt'),
-      f('extraTerms', 'Weitere private Begriffe zum Anonymisieren (Komma-getrennt)', { placeholder: 'z. B. Arbeitgeber, Name des Partners' })),
+      f('extraTerms', '🕶 Immer schwärzen: Namen und Wörter, die beim Anonymisieren IMMER ersetzt werden (Komma-getrennt). Auch falsch erkannte Schreibweisen wie „Mül1er“ werden gefunden.', { placeholder: 'z. B. Müller, Name des Partners, Arbeitgeber, Wohnort' })),
     h('div', { class: 'card' }, f('diagnoses', 'Bekannte Diagnosen / Vorerkrankungen (eine pro Zeile)', { rows: 4 }, 'textarea'), f('allergies', 'Allergien / Unverträglichkeiten', { rows: 2 }, 'textarea'),
       f('surgeries', 'Operationen / Krankenhausaufenthalte (eine pro Zeile, z. B. „03/2024 Knie-OP, Klinikum X“)', { rows: 3 }, 'textarea'),
       f('bloodType', 'Blutgruppe'), f('implants', 'Implantate / Schrittmacher / Stents', { rows: 2 }, 'textarea')),
