@@ -869,7 +869,9 @@ function scannerView() {
     p.pre.catch(() => {});
     scanPages.push(p);
   };
-  const shoot = async () => {
+  let shooting = Promise.resolve();
+  const shoot = () => (shooting = shooting.then(shootNow, shootNow));
+  const shootNow = async () => {
     if (!stream || !video.videoWidth) return;
     const c = document.createElement('canvas');
     c.width = video.videoWidth; c.height = video.videoHeight;
@@ -885,6 +887,7 @@ function scannerView() {
     drawThumbs();
   };
   const finish = async () => {
+    await shooting; // ein gerade ausgelöstes Foto erst fertig übernehmen (sonst geht es bei schnellem „Fertig“ verloren)
     stopCamera();
     if (!scanPages.length) { scanTarget = null; go('docs'); return; }
     if (scanMode === 'memo') {

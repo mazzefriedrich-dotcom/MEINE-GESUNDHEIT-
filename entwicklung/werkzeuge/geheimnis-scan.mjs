@@ -53,7 +53,9 @@ export function scan(root) {
       if (geprueftesOriginal(root, rel)) continue;
       const text = readFileSync(p, 'latin1');
       for (const [re, was] of INHALT) {
-        if (re.test(text) && !(rel.endsWith('.md') && was === 'Keystore-Passwort im Klartext')) funde.push(`${rel}: ${was}`);
+        // js/about.js darf Name und E-Mail des Betreuers enthalten: sie stehen bewusst öffentlich auf der Seite „Über diese App“
+        const absicht = rel.endsWith('js/about.js') && (was === 'Name/Konto des Auftraggebers' || was === 'private E-Mail-Adresse');
+        if (re.test(text) && !absicht && !(rel.endsWith('.md') && was === 'Keystore-Passwort im Klartext')) funde.push(`${rel}: ${was}`);
       }
     }
   })(root);

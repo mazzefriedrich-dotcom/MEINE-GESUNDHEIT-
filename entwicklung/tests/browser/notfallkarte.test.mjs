@@ -1,13 +1,14 @@
 // Notfall-Infokarte: eine Seite + Karte zum Ausschneiden, Stand-Datum wird gemerkt
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+const POPPLER = spawnSync('pdftotext', ['-v']).status === 0; // pdftotext/pdfinfo (poppler-utils) zum Lesen der PDFs
 import { umgebung, neueApp, sicherungLaden, mehr } from './_app.mjs';
 let U;
 before(async () => { U = await umgebung(); });
 after(async () => { await U.ende(); });
 
-test('Notfall-Infokarte wird als PDF erzeugt und merkt sich den Stand', { timeout: 120000 }, async () => {
+test('Notfall-Infokarte wird als PDF erzeugt und merkt sich den Stand', { timeout: 120000, skip: !POPPLER && 'pdftotext fehlt (poppler-utils)' }, async () => {
   const { ctx, page, fehler } = await neueApp(U);
   await sicherungLaden(page);
   await page.click('nav button:has-text("Mehr")');
@@ -26,7 +27,7 @@ test('Notfall-Infokarte wird als PDF erzeugt und merkt sich den Stand', { timeou
   await ctx.close();
 });
 
-test('Notfall-Anleitung und „Über diese App“ (vor dem Passwort nur Name/E-Mail)', { timeout: 120000 }, async () => {
+test('Notfall-Anleitung und „Über diese App“ (vor dem Passwort nur Name/E-Mail)', { timeout: 120000, skip: !POPPLER && 'pdftotext fehlt (poppler-utils)' }, async () => {
   const { ctx, page, fehler } = await neueApp(U);
   await page.click('nav button:has-text("Mehr")');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('.tile:has-text("Notfall-Anleitung")')]);
