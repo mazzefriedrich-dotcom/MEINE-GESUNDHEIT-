@@ -52,3 +52,12 @@ test('Kalenderdatei (.ics) ist gültig aufgebaut, neutraler Titel verbirgt Inhal
   const neutral = ICS.buildICS(r, { neutral: true });
   assert.ok(!neutral.includes('Niere') && !neutral.includes('Kalium'), 'neutraler Export verrät Inhalt');
 });
+
+test('Laborwerte: getrennte Richtwerte für Frauen und Männer werden nach Profil gewählt', async () => {
+  const An = await appModul('analyze.js');
+  const lab = { k: 'x', lo: 1, hi: 10, w: [1, 5], m: [2, 10] };
+  An.setPatient({ sex: 'w' }); assert.deepEqual([An.labRange(lab).lo, An.labRange(lab).hi], [1, 5]);
+  An.setPatient({ sex: 'm' }); assert.deepEqual([An.labRange(lab).lo, An.labRange(lab).hi], [2, 10]);
+  An.setPatient({}); assert.match(An.labRange(lab).note, /Geschlecht im Profil/);
+  assert.equal(An.labRange({ lo: 3, hi: 4 }).lo, 3);
+});

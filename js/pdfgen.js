@@ -141,7 +141,7 @@ export async function reportPDF(doc, a) {
   if (a.terms.length) { w.h2('Fachbegriffe'); a.terms.forEach((t) => w.bullet(`${t.hit || t.t}: ${t.e}${NB(t)}`)); }
   if (a.abbr.length) { w.h2('Abkürzungen'); a.abbr.forEach((t) => w.bullet(`${t.t} = ${t.e}${NB(t)}`)); }
   if (a.icd.length) { w.h2('Diagnoseschlüssel (ICD-10)'); a.icd.forEach((c) => w.bullet(`${c.code}${c.zusatz ? ' (' + c.zusatz + ')' : ''}: ${c.common || c.chapter}`)); }
-  if (a.meds.length) { w.h2('Erwähnte Medikamente'); a.meds.forEach((m) => w.bullet(`${m.n}: ${m.f}. ${m.b}${NB(m)}`)); }
+  if (a.meds.length) { w.h2('Erwähnte Medikamente'); a.meds.forEach((m) => w.bullet(`${m.n}: ${m.f}. ${m.b}${NB(m)}${m.tip ? ' Empfehlung (vorsichtiger Rat, ohne Quellenbeleg): ' + m.tip : ''}`)); }
   if (a.interactions.length) { w.h2('Mögliche Wechselwirkungen'); a.interactions.forEach((i) => w.bullet(i.msg + NB(i))); }
   if (a.decoded.length) { w.h2('Wortbestandteile weiterer Fachwörter'); a.decoded.forEach((d) => w.bullet(`${d.word}: ${d.parts.join(' + ')}`)); }
   if (a.labs.length) {

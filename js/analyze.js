@@ -47,6 +47,14 @@ function findTerms(text, list, caseSensitive) {
   return [...found.values()].sort((a, b) => a.pos - b.pos);
 }
 
+// Geschlecht aus dem Profil: manche Normbereiche unterscheiden sich für Frauen und Männer (lab.w / lab.m)
+let patientSex = '';
+export function setPatient({ sex } = {}) { patientSex = sex === 'w' || sex === 'm' ? sex : ''; }
+export function labRange(lab, sex = patientSex) {
+  if (sex && lab[sex]) return { lo: lab[sex][0], hi: lab[sex][1], note: sex === 'w' ? 'Richtwert für Frauen' : 'Richtwert für Männer' };
+  if (lab.w && lab.m) return { lo: Math.min(lab.w[0], lab.m[0]), hi: Math.max(lab.w[1], lab.m[1]), note: 'Richtwert (Frauen und Männer verschieden – Geschlecht im Profil eintragen)' };
+  return { lo: lab.lo, hi: lab.hi, note: 'Richtwert der App' };
+}
 // Laborwerte aus Zeilen lesen: "Kalium 5,6 mmol/l 3,5 - 5,1 H"
 export function findLabs(text) {
   const out = [];
@@ -63,7 +71,8 @@ export function findLabs(text) {
         const v = num(m[2].replace(/[<>]/g, ''));
         if (isNaN(v)) continue;
         const rest = m[4] || '';
-        let lo = lab.lo, hi = lab.hi, refSrc = 'Richtwert der App';
+        const rr = labRange(lab);
+        let lo = rr.lo, hi = rr.hi, refSrc = rr.note;
         const r = /(\d+(?:[.,]\d+)?)\s*[-–]\s*(\d+(?:[.,]\d+)?)/.exec(rest);
         const r2 = /(<|bis|unter)\s*(\d+(?:[.,]\d+)?)/.exec(rest);
         const r3 = /(>|über|ab)\s*(\d+(?:[.,]\d+)?)/.exec(rest);
@@ -78,7 +87,7 @@ export function findLabs(text) {
         // Einheiten-Plausibilität: bei sehr abweichenden Einheiten nicht bewerten
         const unit = (m[3] || '').trim().replace(/d[Ii1|]$/, 'dl').replace(/^m[Il1|]$/, 'ml');
         let unsicher = false;
-        if (refSrc === 'Richtwert der App' && unit && lab.u && unit.toLowerCase().replace('µ', 'u') !== lab.u.toLowerCase().replace('µ', 'u')) unsicher = true;
+        if (refSrc !== 'Normbereich laut Dokument' && unit && lab.u && unit.toLowerCase().replace('µ', 'u') !== lab.u.toLowerCase().replace('µ', 'u')) unsicher = true;
         out.push({ q: VERIFIED.lab[lab.k], key: lab.k, name: lab.n[0], found: name, value: v, raw: m[2].trim(), unit: unit || lab.u, lo, hi, refSrc,
           status: unsicher ? 'unklar' : status, e: lab.e, hint: status === 'hoch' ? lab.H : status === 'niedrig' ? lab.L : '', line: line.trim() });
         seen.add(lab.k);

@@ -1,5 +1,5 @@
 import * as S from './store.js';
-import { analyze, buildKB, detectCategory, detectLetterDate, detectSender, detectContactInfo, findReminders, interactionsFor, findMeds, parseMedPlan, parseSchedule } from './analyze.js';
+import { analyze, setPatient, labRange, buildKB, detectCategory, detectLetterDate, detectSender, detectContactInfo, findReminders, interactionsFor, findMeds, parseMedPlan, parseSchedule } from './analyze.js';
 import { LABS, KB_VERSION } from './knowledge.js';
 import { anonymize, deanonymize, DETECTORS, countPlaceholders } from './anon.js';
 import { buildICS } from './ics.js';
@@ -97,6 +97,7 @@ async function loadBlob(b) {
 }
 async function save(item) {
   item.updatedAt = Date.now();
+  if (item.id === 'profile') setPatient(item);
   await S.putItem(item);
   const i = items.findIndex((x) => x.id === item.id);
   if (i >= 0) items[i] = item; else items.push(item);
@@ -211,6 +212,7 @@ async function lockScreen() {
 
 async function afterUnlock(failsBefore = 0) {
   items = await S.allItems();
+  setPatient(profile());
   kb = buildKB(byType('kb'));
   lastActivity = Date.now();
   go('docs');
@@ -582,8 +584,10 @@ function addSwipe(el, fn) {
 }
 
 // Kennzeichnung der Herkunft: geprüft / nicht bestätigt / eigener Eintrag
+// Fakt (mit Quelle) und Empfehlung (vorsichtiger Rat ohne Quellenbeleg) sichtbar getrennt
+const tipLine = (k) => (k && k.tip ? h('div', { class: 'small tip' }, h('span', { class: 'chip tipchip' }, '💡 Empfehlung'), ' ', k.tip, h('span', { class: 'tiny muted' }, ' – vorsichtiger Rat, nicht durch Quelle belegt')) : null);
 function qb(x) {
-  if (x && x.q) return h('span', { class: 'chip ok' }, '✓ geprüft: ' + x.q);
+  if (x && x.q) return h('span', { class: 'chip ok' }, '✓ Fakt, geprüft: ' + x.q);
   if (!x || !x.src || x.src === 'eingebaut') return h('span', { class: 'chip unv', title: 'Aus dem Grundwissen der App, noch nicht gegen eine offizielle Quelle geprüft.' }, 'nicht durch Quelle bestätigt');
   return h('span', { class: 'chip' }, x.src);
 }
@@ -628,7 +632,7 @@ function tabExplain(d) {
     sec('📖 Fachbegriffe einfach erklärt', a.terms.length ? h('dl', {}, a.terms.map((t) => [h('dt', {}, t.hit || t.t, qb(t)), h('dd', {}, t.e)])) : null),
     sec('🔤 Abkürzungen', a.abbr.length ? h('dl', {}, a.abbr.map((t) => [h('dt', {}, t.t, qb(t)), h('dd', {}, t.e)])) : null, false),
     sec('🏷 Diagnoseschlüssel (ICD-10)', a.icd.length ? h('dl', {}, a.icd.map((c) => [h('dt', {}, c.code, c.zusatz ? ` (${c.zusatz})` : ''), h('dd', {}, c.common || c.chapter, c.common ? h('div', { class: 'small muted' }, 'Bereich: ' + c.chapter) : null)])) : null),
-    sec('💊 Erwähnte Medikamente', a.meds.length ? h('dl', {}, a.meds.map((m) => [h('dt', {}, m.n, qb(m)), h('dd', {}, h('div', {}, 'Wofür: ' + m.f), h('div', {}, 'Beachten: ' + m.b))])) : null),
+    sec('💊 Erwähnte Medikamente', a.meds.length ? h('dl', {}, a.meds.map((m) => [h('dt', {}, m.n, qb(m)), h('dd', {}, h('div', {}, 'Wofür: ' + m.f), h('div', {}, 'Beachten: ' + m.b), tipLine(m))])) : null),
     sec('⚠️ Mögliche Wechselwirkungen (auch mit deinen Medikamenten)', inter.length ? h('ul', {}, inter.map((i) => h('li', {}, i.msg, qb(i), h('div', { class: 'small muted' }, i.between.join(' + '))))) : null),
     sec('🗒 Eigene Merkhinweise', a.notes.length ? h('dl', {}, a.notes.map((n) => [h('dt', {}, n.t), h('dd', {}, n.e)])) : null),
     sec('🧩 Weitere Fachwörter – Wortbestandteile', a.decoded.length ? h('dl', {}, a.decoded.map((w) => [h('dt', {}, w.word), h('dd', {}, w.parts.join(' + '))])) : null, false),
@@ -1226,6 +1230,9 @@ function profilView() {
     h('p', { class: 'muted small' }, 'Bleibt verschlüsselt auf dem Gerät. Wird genutzt, um diese Angaben beim Anonymisieren sicher zu entfernen und – wenn gewünscht – auf den Laufzettel zu schreiben.'),
     h('div', { class: 'card' }, h('div', { class: 'grid2' }, f('firstName', 'Vorname'), f('lastName', 'Nachname')),
       h('div', { class: 'grid2' }, f('birthDate', 'Geburtsdatum', { type: 'date' }), f('phone', 'Telefon')),
+      h('label', { class: 'field' }, h('span', {}, 'Geschlecht (für die richtigen Labor-Richtwerte – einige sind für Frauen und Männer verschieden)'),
+        h('select', { onchange: async (e) => { p.sex = e.target.value; p.id = 'profile'; p.type = 'profile'; await save(p); } },
+          [['', '– keine Angabe –'], ['w', 'weiblich'], ['m', 'männlich']].map(([v, l]) => h('option', { value: v, selected: (p.sex || '') === v }, l)))),
       f('street', 'Straße und Hausnummer'), h('div', { class: 'grid2' }, f('zip', 'PLZ'), f('city', 'Ort')), f('email', 'E-Mail'),
       h('div', { class: 'grid2' }, f('insurer', 'Krankenkasse'), f('insuranceNo', 'Versichertennummer')),
       f('gp', 'Hausarzt / Hausärztin'), f('emergency', 'Notfallkontakt'),
@@ -1254,6 +1261,7 @@ function medCard(m, active) {
   return h('div', { class: 'card' + (active ? '' : ' faded') },
     h('div', { class: 'row between' }, h('strong', {}, m.name), h('span', { class: 'chip' }, m.schedule || '')),
     h('div', { class: 'small muted' }, [m.dose, m.reason, m.since && 'seit ' + de(m.since), m.until && 'abgesetzt ' + de(m.until)].filter(Boolean).join(' · ')),
+    active && k ? tipLine(k) : null,
     active ? (k ? h('div', { class: 'small' }, h('b', {}, 'Beachten: '), k.b, qb(k)) : h('div', { class: 'small muted' }, 'Kein Grundwissen hinterlegt – unter „Wissen“ ergänzen.')) : null,
     (m.history || []).length ? h('details', { class: 'small' }, h('summary', {}, `Änderungen (${m.history.length})`), h('ul', {}, m.history.map((x) => h('li', {}, `${de(x.date)}: vorher ${[x.dose, x.schedule].filter(Boolean).join(', ') || '–'}${x.src ? ' (' + x.src + ')' : ''}`)))) : null,
     m.note ? h('div', { class: 'small' }, m.note) : null,
@@ -1543,7 +1551,7 @@ function wissenView() {
       ...kb.terms.filter(hit).map((x) => ['Begriff', x.t, x.e, x]),
       ...kb.abbr.filter(hit).map((x) => ['Abkürzung', x.t, x.e, x]),
       ...kb.meds.filter(hit).map((x) => ['Medikament', x.n, `Wofür: ${x.f}. Beachten: ${x.b}`, x]),
-      ...LABS.filter((l) => l.n.some((n) => n.toLowerCase().includes(q))).map((l) => ['Laborwert', l.n.join(' / '), `${l.e} Richtwert: ${l.lo}–${l.hi > 900 ? '…' : l.hi} ${l.u}. ${l.H ? 'Hoch: ' + l.H + ' ' : ''}${l.L ? 'Niedrig: ' + l.L : ''}`, { src: 'eingebaut', q: VERIFIED.lab[l.k] }]),
+      ...LABS.filter((l) => l.n.some((n) => n.toLowerCase().includes(q))).map((l) => ['Laborwert', l.n.join(' / '), `${l.e} ${l.w && l.m ? `Richtwert Frauen: ${l.w[0]}–${l.w[1] > 900 ? '…' : l.w[1]} ${l.u}, Männer: ${l.m[0]}–${l.m[1] > 900 ? '…' : l.m[1]} ${l.u}` : `Richtwert: ${l.lo}–${l.hi > 900 ? '…' : l.hi} ${l.u}`}. ${l.H ? 'Hoch: ' + l.H + ' ' : ''}${l.L ? 'Niedrig: ' + l.L : ''}`, { src: 'eingebaut', q: VERIFIED.lab[l.k] }]),
       ...kb.notes.filter(hit).map((x) => ['Merkhinweis', x.t, x.e, x]),
     ].slice(0, 60);
     if (!rows.length) res.append(h('p', { class: 'muted' }, 'Nichts gefunden – du kannst den Begriff unten selbst ergänzen.'));
