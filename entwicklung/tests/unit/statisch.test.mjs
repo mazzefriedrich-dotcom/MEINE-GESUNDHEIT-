@@ -60,7 +60,10 @@ test('PDF-Leser läuft mit abgeschaltetem eval (Schutz gegen CVE-2024-4367)', ()
   const s = lies(path.join(WEB, 'js/importers.js'));
   const aufrufe = s.match(/getDocument\(\{[^}]*\}/g) || [];
   assert.ok(aufrufe.length > 0);
-  for (const a of aufrufe) assert.match(a, /isEvalSupported: false/);
+  for (const a of aufrufe) assert.match(a, /\.\.\.PDF_OPTS/);
+  const opts = s.match(/const PDF_OPTS = \{[^}]*\}/)[0];
+  assert.match(opts, /isEvalSupported: false/);
+  assert.match(opts, /enableScripting: false/);
 });
 
 test('Android: keine Internet-Berechtigung, keine Sicherung in die Cloud', () => {
@@ -87,7 +90,7 @@ test('Android: WebView-Einstellungen sind restriktiv', () => {
 
 test('Fremdbibliotheken sind byte-genau die angegebenen Originalversionen', () => {
   const liste = JSON.parse(lies(path.join(ROOT, 'werkzeuge/fremdbibliotheken.json'))).dateien;
-  const vorhanden = [...readdirSync(path.join(WEB, 'lib')).map((f) => 'lib/' + f), 'lang/deu.traineddata'];
+  const vorhanden = [...readdirSync(path.join(WEB, 'lib'), { recursive: true }).filter((f) => /\./.test(f)).map((f) => 'lib/' + f.split(path.sep).join('/')), 'lang/deu.traineddata'];
   assert.deepEqual(vorhanden.sort(), liste.map((x) => x.datei).sort(), 'Liste der Fremdbibliotheken ist unvollständig');
   for (const x of liste) {
     const h = createHash('sha256').update(readFileSync(path.join(WEB, x.datei))).digest('hex');

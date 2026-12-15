@@ -48,17 +48,21 @@ export async function prepareImage(blob) {
   return c;
 }
 
+// pdf.js 6 (legacy-Build für ältere Android-WebViews), als Modul geladen
+let pdfLib;
 async function pdfjs() {
-  await loadScript('lib/pdf.min.js');
-  const lib = window.pdfjsLib || window['pdfjs-dist/build/pdf'];
-  lib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
-  return lib;
+  if (!pdfLib) {
+    pdfLib = await import(new URL('../lib/pdf.min.mjs', import.meta.url).href);
+    pdfLib.GlobalWorkerOptions.workerSrc = new URL('../lib/pdf.worker.min.mjs', import.meta.url).href;
+  }
+  return pdfLib;
 }
+const PDF_OPTS = { isEvalSupported: false, disableFontFace: true, enableScripting: false, wasmUrl: new URL('../lib/pdfjs-wasm/', import.meta.url).href, useWasm: true };
 
 // Liefert Text; gescannte PDFs (ohne Textebene) werden Seite für Seite per OCR gelesen
 export async function pdfToText(bytes, onStatus) {
   const lib = await pdfjs();
-  const doc = await lib.getDocument({ data: bytes.slice(0), isEvalSupported: false, disableFontFace: true }).promise;
+  const doc = await lib.getDocument({ data: bytes.slice(0), ...PDF_OPTS }).promise;
   let text = '';
   for (let p = 1; p <= doc.numPages; p++) {
     const page = await doc.getPage(p);
@@ -90,13 +94,13 @@ export async function pdfToText(bytes, onStatus) {
 
 export async function pdfThumb(bytes) {
   const lib = await pdfjs();
-  const doc = await lib.getDocument({ data: bytes.slice(0), isEvalSupported: false }).promise;
+  const doc = await lib.getDocument({ data: bytes.slice(0), ...PDF_OPTS }).promise;
   return doc.numPages;
 }
 
 export async function renderPdfPages(bytes, container) {
   const lib = await pdfjs();
-  const doc = await lib.getDocument({ data: bytes.slice(0), isEvalSupported: false }).promise;
+  const doc = await lib.getDocument({ data: bytes.slice(0), ...PDF_OPTS }).promise;
   for (let p = 1; p <= doc.numPages; p++) {
     const page = await doc.getPage(p);
     const vp = page.getViewport({ scale: 1.5 });
