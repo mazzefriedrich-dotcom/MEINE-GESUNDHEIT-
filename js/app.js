@@ -98,6 +98,13 @@ async function remove(item) {
   for (const b of item.blobs || []) await S.deleteBlob(b.id);
   await S.deleteItem(item.id);
   items = items.filter((x) => x.id !== item.id);
+  // Merken, dass gelöscht wurde – damit beim Zusammenführen zweier Geräte nichts zurückkommt
+  if (!['tombstones', 'settings', 'profile'].includes(item.id) && !item.id.startsWith('_')) {
+    const t = getItem('tombstones') || { id: 'tombstones', type: 'tombstones', ids: {} };
+    t.ids[item.id] = Date.now();
+    for (const [k, v] of Object.entries(t.ids)) if (Date.now() - v > 3 * 365 * 86400000) delete t.ids[k];
+    await save(t);
+  }
   if (item.type === 'kb') kb = buildKB(byType('kb'));
 }
 function go(v, arg = null) { view = v; viewArg = arg; render(); window.scrollTo(0, 0); }
@@ -1639,18 +1646,48 @@ async function collect(docsOnly) {
   for (const it of list) for (const b of it.blobs || []) { const x = await S.getBlob(b.id); if (x) blobs[b.id] = { mime: x.mime, data: S.b64(x.bytes) }; }
   return { items: list.map((i) => { const c = { ...i }; delete c._ab; return c; }), blobs, exported: new Date().toISOString() };
 }
+// Einlesen: „ersetzen“ = alles wie in der Sicherung. „zusammenführen“ = pro Eintrag gewinnt der zuletzt geänderte,
+// Gelöschtes bleibt gelöscht, doppelt erfasste Dokumente/Medikamente/Kontakte werden erkannt und übersprungen.
+const dupKey = (it) => it.type === 'doc' ? 'doc|' + (it.date || '') + '|' + (it.text || '').replace(/\s+/g, ' ').trim().slice(0, 400)
+  : it.type === 'med' ? 'med|' + medKey(it.name) + '|' + (it.until ? 'alt' : 'akt')
+    : it.type === 'contact' ? 'contact|' + (it.name || '').toLowerCase().trim()
+      : it.type === 'vacc' ? 'vacc|' + it.name + '|' + it.date : it.type === 'memo' ? 'memo|' + (it.text || '').trim() : null;
 async function restore(data, replace) {
-  if (replace) { for (const it of [...items]) await remove(it); }
-  const idMap = {};
-  for (const [id, b] of Object.entries(data.blobs || {})) idMap[id] = await S.putBlob(S.unb64(b.data), b.mime);
-  let n = 0;
+  const stat = { neu: 0, aktualisiert: 0, behalten: 0, doppelt: 0, geloescht: 0 };
+  if (replace) {
+    for (const it of [...items]) { for (const b of it.blobs || []) await S.deleteBlob(b.id); await S.deleteItem(it.id); }
+    items = [];
+  }
+  const local = new Map(items.map((i) => [i.id, i]));
+  const localDup = new Map(items.map((i) => [dupKey(i), i]).filter(([k]) => k && !k.endsWith('|')));
+  const tomb = (getItem('tombstones') || { ids: {} }).ids;
+  const theirTomb = ((data.items || []).find((i) => i.id === 'tombstones') || { ids: {} }).ids;
+  const take = [];
   for (const it of data.items || []) {
+    if (it.id === 'tombstones') continue;
+    const mine = local.get(it.id);
+    if (!replace && tomb[it.id] && tomb[it.id] >= (it.updatedAt || it.createdAt || 0)) { stat.behalten++; continue; } // hier gelöscht
+    if (!replace && mine && (mine.updatedAt || 0) >= (it.updatedAt || 0)) { stat.behalten++; continue; } // hier neuer oder gleich
+    if (!replace && !mine) { const k = dupKey(it); if (k && !k.endsWith('|') && localDup.has(k)) { stat.doppelt++; continue; } }
+    take.push(it);
+  }
+  // Auf dem anderen Gerät gelöscht und hier seitdem nicht geändert → auch hier löschen
+  if (!replace) for (const [id, t] of Object.entries(theirTomb)) { const mine = getItem(id); if (mine && (mine.updatedAt || mine.createdAt || 0) <= t) { await remove(mine); stat.geloescht++; } }
+  const idMap = {};
+  for (const it of take) for (const b of it.blobs || []) { const x = data.blobs?.[b.id]; if (x && !idMap[b.id]) idMap[b.id] = await S.putBlob(S.unb64(x.data), x.mime); }
+  for (const it of take) {
     if (it.blobs) it.blobs = it.blobs.map((b) => ({ ...b, id: idMap[b.id] || b.id }));
     const existing = getItem(it.id);
-    if (existing && !replace) for (const b of existing.blobs || []) await S.deleteBlob(b.id);
-    await save(it); n++;
+    if (existing && !replace) for (const b of existing.blobs || []) if (!it.blobs?.some((x) => x.id === b.id)) await S.deleteBlob(b.id);
+    const keep = it.updatedAt;
+    await save(it);
+    if (keep) { it.updatedAt = keep; await S.putItem(it); } // Änderungszeit der Quelle behalten
+    existing ? stat.aktualisiert++ : stat.neu++;
   }
-  return n;
+  if (replace) await save({ id: 'tombstones', type: 'tombstones', ids: { ...theirTomb } });
+  else if (Object.keys(theirTomb).length) { const t = getItem('tombstones') || { id: 'tombstones', type: 'tombstones', ids: {} }; Object.assign(t.ids, theirTomb); await save(t); }
+  stat.n = stat.neu + stat.aktualisiert;
+  return stat;
 }
 async function shareSealed(docs) {
   const pw = await askPassword('Verschlüsselt exportieren', 'Lege ein Passwort für diese Datei fest. Gib es dem Empfänger auf einem anderen Weg (z. B. mündlich). Ohne Passwort ist die Datei nicht lesbar.', true);
@@ -1665,13 +1702,18 @@ async function importSealed(text) {
   try {
     const { kind, data } = await S.openPackage(pw, text);
     if (kind === 'backup') {
-      const replace = await confirmBox('Sicherung wiederherstellen', `Die Sicherung vom ${new Date(data.exported).toLocaleString('de-DE')} enthält ${data.items.length} Einträge. Bestehende Daten ersetzen? („Nein“ = zusammenführen)`, 'Ersetzen');
-      const n = await restore(data, !!replace);
-      toast(`${n} Einträge wiederhergestellt.`);
+      const mode = await modal('Sicherung einlesen', h('div', {},
+        h('p', {}, `Die Sicherung vom ${new Date(data.exported).toLocaleString('de-DE')} enthält ${data.items.length} Einträge.`),
+        h('p', { class: 'small' }, h('b', {}, 'Zusammenführen'), ' (z. B. Handy + Tablet): Von beiden Seiten bleibt alles erhalten. Bei gleichen Einträgen gewinnt der zuletzt geänderte, Doppeltes wird übersprungen, Gelöschtes bleibt gelöscht.'),
+        h('p', { class: 'small' }, h('b', {}, 'Ersetzen'), ': Alles auf diesem Gerät wird gelöscht und durch die Sicherung ersetzt (z. B. neues Gerät).')),
+      [{ label: 'Ersetzen', cls: 'danger', fn: () => 'replace' }, { label: 'Zusammenführen', fn: () => 'merge' }]);
+      if (!mode) return;
+      const st = await restore(data, mode === 'replace');
+      toast(mode === 'replace' ? `${st.n} Einträge wiederhergestellt.` : `Zusammengeführt: ${st.neu} neu, ${st.aktualisiert} aktualisiert, ${st.behalten} hier neuer, ${st.doppelt} doppelt übersprungen${st.geloescht ? `, ${st.geloescht} gelöscht` : ''}. ${st.n} Einträge wiederhergestellt.`, 7000);
     } else {
       for (const it of data.items) it.id = S.uid();
-      const n = await restore(data, false);
-      toast(`${n} Dokument(e) importiert.`);
+      const st = await restore(data, false);
+      toast(`${st.n} Dokument(e) importiert${st.doppelt ? ` (${st.doppelt} schon vorhanden)` : ''}.`);
     }
     render();
   } catch (e) { toast(e.message, 4000); }

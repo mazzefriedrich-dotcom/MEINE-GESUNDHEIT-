@@ -46,9 +46,27 @@ export async function sealPackage(password, obj, kind) {
   return JSON.stringify({ app: 'meine-gesundheit', kind, v: 1, kdf: 'PBKDF2-SHA256', iter: PBKDF2_ITER,
     salt: b64(salt), iv: b64(iv), ct: b64(ct) });
 }
+// Automatische Sicherung (z. B. auf den USB-Stick) ohne Passwort-Abfrage: verschlüsselt mit dem Datenschlüssel,
+// dazu der mit dem App-Passwort verpackte Datenschlüssel. Öffnen geht nur mit dem App-Passwort, das zum
+// Zeitpunkt der Sicherung galt (nach Passwortwechsel: altes Passwort).
+export async function sealWithVault(obj, kind) {
+  if (!dek) throw new Error('gesperrt');
+  const v = await metaGet('vault');
+  const { iv, ct } = await encJSON(dek, obj);
+  return JSON.stringify({ app: 'meine-gesundheit', kind, v: 2, kdf: 'PBKDF2-SHA256', iter: v.iter,
+    vault: { salt: b64(v.salt), iv: b64(v.iv), wrapped: b64(v.wrapped) }, iv: b64(iv), ct: b64(ct) });
+}
 export async function openPackage(password, text) {
   const p = JSON.parse(text);
   if (p.app !== 'meine-gesundheit') throw new Error('Keine Datei dieser App.');
+  if (p.vault) {
+    let key;
+    try {
+      const kek = await deriveKey(password, unb64(p.vault.salt), p.iter || PBKDF2_ITER, ['wrapKey', 'unwrapKey']);
+      key = await crypto.subtle.unwrapKey('raw', unb64(p.vault.wrapped), kek, { name: 'AES-GCM', iv: unb64(p.vault.iv) }, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      return { kind: p.kind, data: await decJSON(key, unb64(p.iv), unb64(p.ct)) };
+    } catch (e) { throw new Error('Falsches Passwort oder beschädigte Datei. (Automatische Sicherungen öffnen sich mit dem App-Passwort, das beim Sichern galt.)'); }
+  }
   const key = await deriveKey(password, unb64(p.salt), p.iter || PBKDF2_ITER);
   try {
     return { kind: p.kind, data: await decJSON(key, unb64(p.iv), unb64(p.ct)) };
@@ -127,6 +145,8 @@ export async function changePassword(oldPw, newPw) {
   return true;
 }
 export function lock() { dek = null; }
+// Prüft ein Passwort, ohne den Zustand zu ändern (z. B. vor dem Einrichten von Fingerabdruck oder QR-Code)
+export async function checkPassword(pw) { try { await unwrapDek(pw); return true; } catch (e) { return false; } }
 
 export async function getFailCount() { return (await metaGet('fails')) || { n: 0, t: 0 }; }
 export async function setFailCount(v) { return metaSet('fails', v); }
@@ -158,6 +178,21 @@ export async function getBlob(id) {
   const bytes = await decBytes(dek, r.iv, r.ct);
   const { mime } = await decJSON(dek, r.miv, r.mct);
   return { bytes, mime };
+}
+// Verschlüsselte Rohdaten eines Bildes (zum Auslagern auf den Stick – bleiben verschlüsselt)
+export async function getBlobRaw(id) {
+  const r = await tx('blobs', 'readonly', (s) => s.get(id));
+  return r ? JSON.stringify({ v: 1, iv: b64(r.iv), ct: b64(r.ct), miv: b64(r.miv), mct: b64(r.mct) }) : null;
+}
+export async function putBlobRaw(id, text) {
+  const r = JSON.parse(text);
+  const row = { id, iv: unb64(r.iv), ct: unb64(r.ct), miv: unb64(r.miv), mct: unb64(r.mct) };
+  await decJSON(dek, row.miv, row.mct); // prüft, dass es zu diesem Tresor gehört
+  await tx('blobs', 'readwrite', (s) => s.put(row));
+}
+export async function decryptBlobRaw(text) {
+  const r = JSON.parse(text);
+  return { bytes: await decBytes(dek, unb64(r.iv), unb64(r.ct)), mime: (await decJSON(dek, unb64(r.miv), unb64(r.mct))).mime };
 }
 export async function deleteBlob(id) { await tx('blobs', 'readwrite', (s) => s.delete(id)); }
 export async function allBlobIds() { return tx('blobs', 'readonly', (s) => s.getAllKeys()); }

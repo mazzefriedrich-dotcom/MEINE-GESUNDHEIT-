@@ -57,8 +57,15 @@
     if (p.app !== 'meine-gesundheit') throw new Error('Das ist keine Datei der App „Meine Gesundheit“.');
     if (!window.crypto || !crypto.subtle) throw new Error('Dieser Browser erlaubt hier keine Entschlüsselung. Bitte in Chrome/Edge/Firefox öffnen.');
     var base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-    var key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: unb64(p.salt), iterations: p.iter || 600000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    var key;
     try {
+      if (p.vault) {
+        // Automatische Sicherung: Datenschlüssel ist mit dem App-Passwort verpackt
+        var kek = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: unb64(p.vault.salt), iterations: p.iter || 600000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['unwrapKey']);
+        key = await crypto.subtle.unwrapKey('raw', unb64(p.vault.wrapped), kek, { name: 'AES-GCM', iv: unb64(p.vault.iv) }, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      } else {
+        key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: unb64(p.salt), iterations: p.iter || 600000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      }
       var plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(p.iv) }, key, unb64(p.ct));
       return { kind: p.kind, data: JSON.parse(new TextDecoder().decode(plain)) };
     } catch (e) { throw new Error('Falsches Passwort oder beschädigte Datei.'); }
@@ -87,7 +94,12 @@
       ].filter(function (r) { return r[1]; }))));
     }
     var meds = by('med');
-    if (meds.length) out.append(section('Medikamente', table(['Medikament', 'Stärke', 'Einnahme', 'Wofür'], meds.map(function (m) { return [m.name, m.dose, m.schedule, m.reason]; }))));
+    var today = new Date().toISOString().slice(0, 10);
+    var akt = meds.filter(function (m) { return !m.until || m.until > today; }), alt = meds.filter(function (m) { return m.until && m.until <= today; });
+    if (akt.length) out.append(section('Medikamente (aktuell)', table(['Medikament', 'Stärke', 'Einnahme', 'Wofür'], akt.map(function (m) { return [m.name, m.dose, m.schedule, m.reason]; }))));
+    if (alt.length) out.append(section('Medikamente (abgesetzt)', table(['Medikament', 'Stärke', 'Abgesetzt am'], alt.map(function (m) { return [m.name, m.dose, de(m.until)]; }))));
+    var memos = by('memo');
+    if (memos.length) out.append(section('Notizblock', table(['Datum', 'Notiz'], memos.map(function (m) { return [de(m.date), m.text]; }))));
     var cs = by('contact');
     if (cs.length) out.append(section('Kontakte', table(['Art', 'Name', 'Telefon', 'Adresse / Notiz'], cs.map(function (c) { return [c.role, c.name, c.phone, [c.address, c.note].filter(Boolean).join(' · ')]; }))));
     var rs = by('reminder');
