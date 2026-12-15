@@ -624,7 +624,7 @@ function tabExplain(d) {
     sec('🔴 Auffällige Werte', a.abnormal.length ? h('div', {}, a.abnormal.map((l) => h('div', { class: 'lab ' + l.status },
       h('div', { class: 'row between' }, h('strong', {}, l.name), h('span', {}, `${l.raw} ${l.unit} · ${l.status === 'hoch' ? '▲ hoch' : '▼ niedrig'}`)),
       h('div', { class: 'small muted' }, `Normbereich ${l.lo}–${l.hi === Infinity ? '…' : l.hi} (${l.refSrc})`, l.refSrc === 'Normbereich laut Dokument' ? null : qb(l)),
-      h('div', {}, l.e), l.hint ? h('div', { class: 'small' }, l.hint) : null))) : null),
+      h('div', {}, l.e), l.hint ? h('div', { class: 'small' }, l.hint) : null, tipLine(l)))) : null),
     sec('📌 Was laut Dokument zu beachten ist', a.actions.length ? h('ul', {}, a.actions.map((s) => h('li', {}, s))) : null),
     sec('📅 Mögliche Termine / Kontrollen', rem.length ? h('div', {}, rem.map((r) => h('div', { class: 'row between item' },
       h('div', {}, h('strong', {}, `${de(r.date)}${r.time ? ' ' + r.time : ''}`), h('div', { class: 'small muted' }, r.source)),
@@ -1187,7 +1187,8 @@ function labTrendData() {
     if (!rows.has(l.key)) rows.set(l.key, { name: l.name, unit: l.unit, norm: '', vals: {}, order: rows.size });
     const r = rows.get(l.key);
     if (!r.vals[d.date] || d.date) r.vals[d.date] = { raw: l.raw, status: l.status, doc: d.id };
-    if (l.refSrc === 'Normbereich laut Dokument' || !r.norm) r.norm = `${String(l.lo).replace('.', ',')}–${l.hi === Infinity ? '…' : String(l.hi).replace('.', ',')}${l.refSrc === 'Normbereich laut Dokument' ? '' : ' (Richtwert)'}`;
+    if (l.lo == null) { if (!r.norm) r.norm = 'Bereich deines Labors'; }
+    else if (l.refSrc === 'Normbereich laut Dokument' || !r.norm || r.norm === 'Bereich deines Labors') r.norm = `${String(l.lo).replace('.', ',')}–${l.hi === Infinity ? '…' : String(l.hi).replace('.', ',')}${l.refSrc === 'Normbereich laut Dokument' ? '' : ' (Richtwert)'}`;
   }
   return { dates: [...dates].sort(), rows: [...rows.values()].sort((a, b) => a.name.localeCompare(b.name, 'de')) };
 }
@@ -1551,7 +1552,7 @@ function wissenView() {
       ...kb.terms.filter(hit).map((x) => ['Begriff', x.t, x.e, x]),
       ...kb.abbr.filter(hit).map((x) => ['Abkürzung', x.t, x.e, x]),
       ...kb.meds.filter(hit).map((x) => ['Medikament', x.n, `Wofür: ${x.f}. Beachten: ${x.b}`, x]),
-      ...LABS.filter((l) => l.n.some((n) => n.toLowerCase().includes(q))).map((l) => ['Laborwert', l.n.join(' / '), `${l.e} ${l.w && l.m ? `Richtwert Frauen: ${l.w[0]}–${l.w[1] > 900 ? '…' : l.w[1]} ${l.u}, Männer: ${l.m[0]}–${l.m[1] > 900 ? '…' : l.m[1]} ${l.u}` : `Richtwert: ${l.lo}–${l.hi > 900 ? '…' : l.hi} ${l.u}`}. ${l.H ? 'Hoch: ' + l.H + ' ' : ''}${l.L ? 'Niedrig: ' + l.L : ''}`, { src: 'eingebaut', q: VERIFIED.lab[l.k] }]),
+      ...LABS.filter((l) => l.n.some((n) => n.toLowerCase().includes(q))).map((l) => ['Laborwert', l.n.join(' / '), `${l.e} ${l.labOnly ? 'Kein fester Richtwert – es gilt der Bereich deines Labors (stark von der Messmethode abhängig)' : l.w && l.m ? `Richtwert Frauen: ${l.w[0]}–${l.w[1] > 900 ? '…' : l.w[1]} ${l.u}, Männer: ${l.m[0]}–${l.m[1] > 900 ? '…' : l.m[1]} ${l.u}` : `Richtwert: ${l.lo}–${l.hi > 900 ? '…' : l.hi} ${l.u}`}. ${l.H ? l.H + ' ' : ''}${l.L ? l.L : ''}${l.tip ? ' 💡 Empfehlung: ' + l.tip : ''}`, { src: 'eingebaut', q: VERIFIED.lab[l.k] }]),
       ...kb.notes.filter(hit).map((x) => ['Merkhinweis', x.t, x.e, x]),
     ].slice(0, 60);
     if (!rows.length) res.append(h('p', { class: 'muted' }, 'Nichts gefunden – du kannst den Begriff unten selbst ergänzen.'));

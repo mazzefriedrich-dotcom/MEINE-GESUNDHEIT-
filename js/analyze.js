@@ -51,6 +51,7 @@ function findTerms(text, list, caseSensitive) {
 let patientSex = '';
 export function setPatient({ sex } = {}) { patientSex = sex === 'w' || sex === 'm' ? sex : ''; }
 export function labRange(lab, sex = patientSex) {
+  if (lab.labOnly) return { lo: null, hi: null, none: true, note: 'kein fester Richtwert – es gilt der Bereich deines Labors' };
   if (sex && lab[sex]) return { lo: lab[sex][0], hi: lab[sex][1], note: sex === 'w' ? 'Richtwert für Frauen' : 'Richtwert für Männer' };
   if (lab.w && lab.m) return { lo: Math.min(lab.w[0], lab.m[0]), hi: Math.max(lab.w[1], lab.m[1]), note: 'Richtwert (Frauen und Männer verschieden – Geschlecht im Profil eintragen)' };
   return { lo: lab.lo, hi: lab.hi, note: 'Richtwert der App' };
@@ -82,14 +83,15 @@ export function findLabs(text) {
         const flagH = /(^|\s)(H|\+|↑|\*|hoch)(\s|$)/.test(rest);
         const flagL = /(^|\s)(L|N|-|↓|niedrig|tief)(\s|$)/.test(rest) && !/\d\s*-\s*\d/.test(rest.slice(0, 3));
         let status = 'normal';
-        if (v > hi || (flagH && refSrc !== 'Normbereich laut Dokument')) status = 'hoch';
+        if (lo == null) status = 'unklar';
+        else if (v > hi || (flagH && refSrc !== 'Normbereich laut Dokument')) status = 'hoch';
         else if (v < lo || (flagL && refSrc !== 'Normbereich laut Dokument')) status = 'niedrig';
         // Einheiten-Plausibilität: bei sehr abweichenden Einheiten nicht bewerten
         const unit = (m[3] || '').trim().replace(/d[Ii1|]$/, 'dl').replace(/^m[Il1|]$/, 'ml');
         let unsicher = false;
         if (refSrc !== 'Normbereich laut Dokument' && unit && lab.u && unit.toLowerCase().replace('µ', 'u') !== lab.u.toLowerCase().replace('µ', 'u')) unsicher = true;
         out.push({ q: VERIFIED.lab[lab.k], key: lab.k, name: lab.n[0], found: name, value: v, raw: m[2].trim(), unit: unit || lab.u, lo, hi, refSrc,
-          status: unsicher ? 'unklar' : status, e: lab.e, hint: status === 'hoch' ? lab.H : status === 'niedrig' ? lab.L : '', line: line.trim() });
+          status: unsicher ? 'unklar' : status, e: lab.e, tip: lab.tip, hint: status === 'hoch' ? lab.H : status === 'niedrig' ? lab.L : '', line: line.trim() });
         seen.add(lab.k);
         break;
       }
@@ -157,8 +159,9 @@ export function interactionsFor(medList) {
   const names = medList.map((m) => m.n || m.t);
   // Eine Seite ist entweder eine Wirkstoffgruppe oder eine Liste bestimmter Wirkstoffe
   const side = (s) => (Array.isArray(s) ? names.filter((n) => s.includes(n)) : groups.get(s) || []);
-  for (const [a, b, msg] of INTERACTIONS) {
-    const na = [...new Set(side(a))], nb = [...new Set(side(b))];
+  for (const [a, b, msg, opt] of INTERACTIONS) {
+    const weg = (l) => (opt && opt.ohne ? l.filter((n) => !opt.ohne.includes(n)) : l);
+    const na = [...new Set(weg(side(a)))], nb = [...new Set(weg(side(b)))];
     if (!na.length || !nb.length) continue;
     if (!na.some((x) => nb.some((y) => x !== y))) continue;
     out.push({ msg, between: [...new Set([...na, ...nb])], q: VERIFIED.inter[interKey(a, b)] });

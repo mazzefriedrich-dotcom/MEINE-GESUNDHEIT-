@@ -17,3 +17,31 @@ test('Keine doppelten Laborwerte, Medikamente oder Wechselwirkungen', () => {
   assert.deepEqual(doppelt(K.MEDS.map((m) => m.n.toLowerCase())), []);
   assert.deepEqual(doppelt(K.INTERACTIONS.map((x) => JSON.stringify([x[0], x[1]]))), []);
 });
+
+test('Prüfergebnisse Labor: Frau/Mann, Labor-eigener Bereich, Vitamin D, SpO2', async () => {
+  const A = await appModul('analyze.js');
+  const lab = (k) => K.LABS.find((l) => l.k === k);
+  assert.equal(A.labRange(lab('ggt'), 'w').hi, 38);
+  assert.equal(A.labRange(lab('ggt'), 'm').hi, 55);
+  assert.equal(lab('vitd').hi, 40);
+  assert.equal(lab('spo2').lo, 95);
+  for (const k of ['ft3', 'stfr', 'tpo', 'trak', 'ccp', 'fol']) assert.equal(A.labRange(lab(k)).none, true, k);
+  A.setPatient({ sex: 'w' });
+  const r = A.findLabs('fT3 9,9 pg/ml');
+  assert.equal(r[0].status, 'unklar');
+  A.setPatient({});
+});
+
+test('Prüfergebnisse Wechselwirkungen: alle Schlüssel vorhanden, Korrekturen wirksam', async () => {
+  const A = await appModul('analyze.js');
+  const { VERIFIED } = await appModul('verified.js');
+  const keys = new Set(K.INTERACTIONS.map(([a, b]) => A.interKey(a, b)));
+  assert.deepEqual(Object.keys(VERIFIED.inter).filter((k) => !keys.has(k)), []);
+  const med = (n) => K.MEDS.find((m) => m.n === n);
+  const ass = A.interactionsFor([med('Acetylsalicylsäure'), med('Ibuprofen')]).map((x) => x.msg);
+  assert.ok(ass.some((m) => /herzschützende/.test(m)));
+  assert.ok(!ass.some((m) => /Zwei NSAR/.test(m)));
+  assert.ok(A.interactionsFor([med('Ibuprofen'), med('Diclofenac')]).some((x) => /Zwei NSAR/.test(x.msg)));
+  assert.ok(!keys.has('cannabis|benzodiazepin') && !keys.has('glp1|pille'));
+  assert.equal(A.interactionsFor([med('Metoclopramid'), med('Haloperidol')]).filter((x) => /QT/.test(x.msg)).length, 0);
+});
