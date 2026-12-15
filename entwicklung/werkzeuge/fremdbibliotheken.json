@@ -112,6 +112,14 @@
       "quelle": "https://registry.npmjs.org/jspdf/-/jspdf-4.2.1.tgz",
       "pfad_im_paket": "package/dist/jspdf.umd.min.js",
       "sha256": "e6551fcdc32f09d6853b2c5126d18d01d9447e0da618a41a11ebeee0f6c20d54"
+    },
+    {
+      "datei": "lib/qrcode-generator.mjs",
+      "paket": "qrcode-generator",
+      "version": "2.0.4",
+      "quelle": "https://registry.npmjs.org/qrcode-generator/-/qrcode-generator-2.0.4.tgz",
+      "pfad_im_paket": "package/dist/qrcode.mjs",
+      "sha256": "ea91d7118a5395289170da848b7c6758b996163bfbccf312591ab65a4911b7c0"
     }
   ]
 }
