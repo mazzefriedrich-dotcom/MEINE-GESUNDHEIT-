@@ -241,7 +241,7 @@ function render() {
   main.append(fn(viewArg));
   app.append(header, main, nav);
 }
-const MEHR = ['kontakte', 'epa', 'profil', 'meds', 'tagebuch', 'wissen', 'sicherung', 'einstellungen', 'recherche', 'info'];
+const MEHR = ['notizblock', 'kontakte', 'epa', 'profil', 'meds', 'tagebuch', 'wissen', 'sicherung', 'einstellungen', 'recherche', 'info'];
 
 // ---------------- Dokumente ----------------
 let docFilter = { q: '', cat: '', folder: '', star: false };
@@ -329,7 +329,7 @@ function docsView() {
       h('button', { onclick: () => { docFilter.folder = TRESOR; render(); } }, `🔐 Tresor (${docs.filter((d) => d.folder === TRESOR).length})`),
       h('button', { onclick: importFiles }, '📁 Datei / PDF'),
       h('button', { onclick: importEpa }, '🏥 ePA / FHIR'),
-      h('button', { onclick: () => newNote() }, '✍️ Notiz'),
+      h('button', { onclick: () => go('notizblock') }, '📝 Notizblock'),
       h('button', { onclick: summaryDialog }, '🩺 Zusammenfassung')),
     h('div', { class: 'row' },
       h('input', { type: 'search', placeholder: 'Suchen …', value: docFilter.q, oninput: (e) => { docFilter.q = e.target.value; draw(); } }),
@@ -795,7 +795,7 @@ function scannerView() {
     thumbs.innerHTML = '';
     scanPages.forEach((p, i) => thumbs.append(h('div', { class: 'thumb' }, h('img', { src: p.url }), h('span', { class: 'thumb-state' }, p.done ? '✓' : '…'), h('button', { onclick: () => { URL.revokeObjectURL(p.url); scanPages.splice(i, 1); drawThumbs(); } }, '✕'))));
     const offen = scanPages.filter((p) => !p.done).length;
-    status.textContent = scanPages.length ? `${scanPages.length} Seite(n) aufgenommen${offen ? ` · Text wird schon gelesen (${scanPages.length - offen} fertig)` : ' · Text gelesen'} – weitere aufnehmen oder „Fertig“` : (scanMode === 'medplan' ? 'Ganze Seite fotografieren, mit dem Code unten rechts. Der Code enthält Dosierung und Einnahmezeiten, die Medikamentennamen stehen aber meist nur im Text. Bei mehreren Seiten jede Seite einzeln aufnehmen.' : 'Dokument flach hinlegen, gut ausleuchten, dann auslösen.');
+    status.textContent = scanPages.length ? `${scanPages.length} Seite(n) aufgenommen${offen ? ` · Text wird schon gelesen (${scanPages.length - offen} fertig)` : ' · Text gelesen'} – weitere aufnehmen oder „Fertig“` : (scanMode === 'memo' ? 'Zettel flach hinlegen, gut ausleuchten. Handschrift wird oft nur teilweise erkannt.' : scanMode === 'medplan' ? 'Ganze Seite fotografieren, mit dem Code unten rechts. Der Code enthält Dosierung und Einnahmezeiten, die Medikamentennamen stehen aber meist nur im Text. Bei mehreren Seiten jede Seite einzeln aufnehmen.' : 'Dokument flach hinlegen, gut ausleuchten, dann auslösen.');
   };
   // Zoom und Taschenlampe nur anzeigen, wenn die Kamera sie anbietet
   const setupTools = (track) => {
@@ -851,6 +851,15 @@ function scannerView() {
   const finish = async () => {
     stopCamera();
     if (!scanPages.length) { scanTarget = null; go('docs'); return; }
+    if (scanMode === 'memo') {
+      // Zettel für den Notizblock: nur der Text bleibt, die Fotos werden nicht gespeichert
+      const pres = scanPages.map((p) => p.pre); scanPages.forEach((p) => URL.revokeObjectURL(p.url)); scanPages = []; scanMode = null;
+      status.textContent = 'Text wird gelesen …';
+      const texts = (await Promise.all(pres.map((p) => p.catch(() => ({ text: '' }))))).map((r) => r.text.trim()).filter(Boolean);
+      await memoAdd(texts.join('\n\n') || '(kein Text erkannt – bitte abtippen)', 'Zettel fotografiert – Text bitte prüfen');
+      memoOpen = byType('memo').sort((a, b) => b.createdAt - a.createdAt)[0]?.id || null;
+      go('notizblock'); return;
+    }
     status.textContent = 'Verschlüssele …';
     const blobs = []; const srcs = [];
     for (const p of scanPages) {
@@ -877,10 +886,54 @@ function scannerView() {
   };
   setTimeout(start, 0);
   return h('div', { class: 'scanner' },
-    h('div', { class: 'scan-top' }, h('button', { class: 'ghost light', onclick: () => { stopCamera(); scanPages.forEach((p) => URL.revokeObjectURL(p.url)); scanPages = []; scanTarget = null; go('docs'); } }, '✕ Abbrechen'),
+    h('div', { class: 'scan-top' }, h('button', { class: 'ghost light', onclick: () => { stopCamera(); scanPages.forEach((p) => URL.revokeObjectURL(p.url)); scanPages = []; scanTarget = null; const m = scanMode; scanMode = null; go(m === 'memo' ? 'notizblock' : m === 'medplan' ? 'meds' : 'docs'); } }, '✕ Abbrechen'),
       h('span', {}, '🔒 Fotos bleiben nur in der App'), h('button', { class: 'ghost light', onclick: fromFile }, '🖼 Datei')),
     stage, tools, status, thumbs,
     h('div', { class: 'scan-bar' }, h('span', {}), h('button', { class: 'shutter', onclick: shoot, 'aria-label': 'Aufnehmen' }), h('button', { class: 'primary', onclick: finish }, 'Fertig')));
+}
+
+// ---------------- Notizblock ----------------
+let memoOpen = null;
+// Diktat nur über die Android-App und nur mit Spracherkennung AUF dem Gerät (nie über das Internet)
+const canDictate = () => !!(window.MGAndroid && window.MGAndroid.dictateAvailable && window.MGAndroid.dictateAvailable());
+function dictate(onText) {
+  return new Promise((ok) => {
+    window.MGDictation = (text, err) => { window.MGDictation = null; if (err) toast(err, 6000); else if (text) onText(text); ok(); };
+    window.MGAndroid.dictate();
+  });
+}
+function notizblockView() {
+  const memos = byType('memo').sort((a, b) => b.createdAt - a.createdAt);
+  const editor = (m) => {
+    const ta = h('textarea', { class: 'big', value: m.text, placeholder: 'Notiz …' });
+    let timer;
+    ta.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(async () => { m.text = ta.value; await save(m); }, 600); });
+    setTimeout(() => ta.focus(), 50);
+    return h('div', { class: 'card' },
+      h('div', { class: 'row between' }, h('strong', {}, de(m.date)), h('button', { class: 'small ghost', onclick: () => { memoOpen = null; render(); } }, 'Schließen')),
+      m.src ? h('div', { class: 'small muted' }, m.src) : null,
+      ta, selectionMenu(ta, null),
+      h('div', { class: 'row wrap' },
+        canDictate() ? h('button', { class: 'small', onclick: () => dictate(async (t) => { ta.value = (ta.value ? ta.value.trimEnd() + ' ' : '') + t; m.text = ta.value; await save(m); }) }, '🎤 Weiter diktieren') : null,
+        h('button', { class: 'small', onclick: async () => { m.text = ta.value; const d = await newDoc({ title: 'Notiz ' + de(m.date), category: 'Notiz', text: m.text }); await remove(m); memoOpen = null; go('doc', d.id); } }, '📄 Als Dokument ablegen'),
+        h('button', { class: 'small', onclick: async () => { await copyText(ta.value); toast('Kopiert.'); } }, '📋 Kopieren'),
+        h('button', { class: 'small danger', onclick: async () => { if (await confirmBox('Notiz löschen?', 'Die Notiz wird endgültig gelöscht.', 'Löschen')) { await remove(m); memoOpen = null; render(); } } }, '🗑 Löschen')));
+  };
+  const newMemo = async (text = '', src = '') => { await memoAdd(text, src); memoOpen = byType('memo').sort((a, b) => b.createdAt - a.createdAt)[0].id; render(); };
+  const open = memos.find((m) => m.id === memoOpen);
+  return h('section', {}, back(), h('h2', {}, '📝 Notizblock'),
+    h('p', { class: 'small muted' }, 'Schnelle Notizen, verschlüsselt wie alles andere. Fertige Notizen kannst du als Dokument ablegen.'),
+    h('div', { class: 'row wrap' },
+      h('button', { class: 'primary', onclick: () => newMemo() }, '✍️ Neue Notiz'),
+      h('button', { onclick: () => { scanMode = 'memo'; go('scan'); } }, '📷 Zettel fotografieren'),
+      canDictate() ? h('button', { onclick: () => dictate((t) => newMemo(t, 'diktiert')) }, '🎤 Diktieren') : null),
+    h('p', { class: 'small muted' }, '📷 Zettel: Gedruckte Schrift wird gut erkannt, Handschrift oft nur teilweise – den Text bitte immer prüfen. Das Foto wird nicht gespeichert.',
+      canDictate() ? ' 🎤 Diktat läuft nur mit der Spracherkennung auf dem Gerät, nichts geht ins Internet.' : ' 🎤 Diktieren gibt es in der Android-App (mit deutschem Offline-Sprachpaket).'),
+    open ? editor(open) : null,
+    memos.filter((m) => m !== open).map((m) => h('button', { class: 'card doc', onclick: () => { memoOpen = m.id; render(); } },
+      h('div', { class: 'row between' }, h('strong', {}, snippet(m.text, 60) || '(leer)'), h('span', { class: 'small muted' }, de(m.date))),
+      m.text.length > 60 ? h('div', { class: 'small snip' }, snippet(m.text.slice(60), 160)) : null)),
+    memos.length ? null : h('div', { class: 'empty' }, 'Noch keine Notizen.'));
 }
 
 // ---------------- Laufzettel ----------------
@@ -1122,6 +1175,7 @@ function mehrView() {
   return h('section', {},
     h('button', { class: 'card tile highlight', onclick: summaryDialog }, h('span', { class: 'ti' }, '🩺'), h('div', {}, h('strong', {}, 'Gesundheits-Zusammenfassung drucken'), h('div', { class: 'small muted' }, 'Für Krankenhaus, Notaufnahme oder neue Ärzte – immer aktuell'))),
     tile('profil', '👤', 'Profil & Vorerkrankungen', 'Für Laufzettel und Anonymisierung'),
+    tile('notizblock', '📝', 'Notizblock', `${byType('memo').length} Notizen · schreiben, Zettel fotografieren, diktieren`),
     tile('kontakte', '📇', 'Wichtige Kontakte', `${byType('contact').length} Einträge · Hausarzt, Kliniken, Kasse, Notfall`),
     tile('labor', '🧪', 'Laborwerte im Verlauf', 'Tabelle über alle Befunde, auch als PDF'),
     tile('meds', '💊', 'Meine Medikamente', `${activeMeds().length} aktuell · Verlauf · Plan einlesen · Wechselwirkungs-Check`),
@@ -1765,7 +1819,7 @@ function infoView() {
     h('p', { class: 'small muted' }, 'Version ' + KB_VERSION));
 }
 
-const VIEWS = { labor: laborView, kontakte: kontakteView, epa: epaView, docs: docsView, doc: docView, laufzettel: laufzettelView, termine: termineView, mehr: mehrView, profil: profilView, meds: medsView, tagebuch: tagebuchView, wissen: wissenView, recherche: rechercheView, sicherung: sicherungView, einstellungen: einstellungenView, info: infoView };
+const VIEWS = { notizblock: notizblockView, labor: laborView, kontakte: kontakteView, epa: epaView, docs: docsView, doc: docView, laufzettel: laufzettelView, termine: termineView, mehr: mehrView, profil: profilView, meds: medsView, tagebuch: tagebuchView, wissen: wissenView, recherche: rechercheView, sicherung: sicherungView, einstellungen: einstellungenView, info: infoView };
 
 // ---------------- Start ----------------
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

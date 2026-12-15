@@ -71,7 +71,7 @@ test('Android: keine Internet-Berechtigung, keine Sicherung in die Cloud', () =>
   assert.ok(!/android\.permission\.INTERNET/.test(m), 'INTERNET-Berechtigung gefunden');
   assert.ok(!/ACCESS_NETWORK_STATE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_CONTACTS|ACCESS_FINE_LOCATION/.test(m));
   const perms = [...m.matchAll(/uses-permission android:name="([^"]+)"/g)].map((x) => x[1]).sort();
-  assert.deepEqual(perms, ['android.permission.CAMERA', 'android.permission.VIBRATE']);
+  assert.deepEqual(perms, ['android.permission.CAMERA', 'android.permission.RECORD_AUDIO', 'android.permission.USE_BIOMETRIC', 'android.permission.VIBRATE']);
   assert.match(m, /android:allowBackup="false"/);
   assert.match(m, /android:usesCleartextTraffic="false"/);
   assert.match(m, /android:exported="false"/, 'Datei-Provider muss nicht-exportiert sein');

@@ -19,6 +19,9 @@ import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
 import android.provider.DocumentsContract;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.util.Base64;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
@@ -57,6 +60,8 @@ public class MainActivity extends Activity {
     private static final int REQ_CREATE_DOC = 12;
     private static final int REQ_OPEN_TREE = 13;
     private static final int REQ_CAMERA_PERM = 14;
+    private static final int REQ_AUDIO_PERM = 15;
+    private SpeechRecognizer recognizer;
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
@@ -133,7 +138,7 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
     @Override protected void onPause() { super.onPause(); web.onPause(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); }
-    @Override protected void onDestroy() { buffers.clear(); if (web != null) web.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { if (recognizer != null) recognizer.destroy(); buffers.clear(); if (web != null) web.destroy(); super.onDestroy(); }
 
     @Override
     public void onBackPressed() {
@@ -264,6 +269,11 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        if (code == REQ_AUDIO_PERM) {
+            if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) startDictation();
+            else dictationResult(null, "Ohne Mikrofon-Erlaubnis ist kein Diktat möglich.");
+            return;
+        }
         if (code == REQ_CAMERA_PERM && pendingPermission != null) {
             if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED)
                 pendingPermission.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
@@ -442,6 +452,51 @@ public class MainActivity extends Activity {
         finishJob(true, null);
     }
 
+    // ---------- Diktat: NUR Spracherkennung auf dem Gerät (Android 12+), nie über das Internet ----------
+    static boolean onDeviceDictation(Context c) {
+        if (Build.VERSION.SDK_INT < 31) return false;
+        try { return SpeechRecognizer.isOnDeviceRecognitionAvailable(c); } catch (Exception e) { return false; }
+    }
+
+    private void dictationResult(String text, String err) {
+        runOnUiThread(() -> web.evaluateJavascript("window.MGDictation&&window.MGDictation(" + (text == null ? "null" : jsStr(text)) + "," + (err == null ? "null" : jsStr(err)) + ")", null));
+    }
+
+    private void startDictation() {
+        if (!onDeviceDictation(this)) { dictationResult(null, "Auf diesem Gerät gibt es keine Offline-Spracherkennung. Einstellungen → System → Sprache → Spracherkennung auf dem Gerät: Deutsch herunterladen."); return; }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO_PERM);
+            return;
+        }
+        if (recognizer != null) recognizer.destroy();
+        recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "de-DE");
+        i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L);
+        recognizer.setRecognitionListener(new RecognitionListener() {
+            @Override public void onReadyForSpeech(Bundle b) { toastJs("🎤 Bitte sprechen …"); }
+            @Override public void onBeginningOfSpeech() { }
+            @Override public void onRmsChanged(float v) { }
+            @Override public void onBufferReceived(byte[] b) { }
+            @Override public void onEndOfSpeech() { }
+            @Override public void onError(int e) {
+                String m = e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ? "Nichts verstanden – bitte noch einmal."
+                    : e == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || e == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ? "Deutsches Offline-Sprachpaket fehlt (Einstellungen → Spracherkennung auf dem Gerät)."
+                    : e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ? "Mikrofon-Erlaubnis fehlt." : "Diktat nicht möglich (Fehler " + e + ").";
+                dictationResult(null, m);
+            }
+            @Override public void onResults(Bundle b) {
+                ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                dictationResult(r != null && !r.isEmpty() ? r.get(0) : "", null);
+            }
+            @Override public void onPartialResults(Bundle b) { }
+            @Override public void onEvent(int t, Bundle b) { }
+        });
+        recognizer.startListening(i);
+    }
+
     // ---------- Schnittstelle für die Web-App ----------
     private class Bridge {
         @JavascriptInterface public boolean isApp() { return true; }
@@ -499,6 +554,9 @@ public class MainActivity extends Activity {
                 pm.print(title == null || title.isEmpty() ? "Meine Gesundheit" : title, a, new PrintAttributes.Builder().build());
             });
         }
+
+        @JavascriptInterface public boolean dictateAvailable() { return onDeviceDictation(MainActivity.this); }
+        @JavascriptInterface public void dictate() { runOnUiThread(MainActivity.this::startDictation); }
 
         @JavascriptInterface public String version() {
             try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return "?"; }
