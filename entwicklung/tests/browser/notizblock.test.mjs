@@ -25,7 +25,7 @@ test('Notiz schreiben, als Dokument ablegen; Zettel-Foto wird zu Text ohne gespe
   await page.waitForFunction(() => document.querySelector('.scanner video')?.videoWidth > 0, null, { timeout: 30000 });
   await page.click('.shutter');
   await page.click('.scan-bar button:has-text("Fertig")');
-  await page.waitForSelector('h2:has-text("Notizblock")', { timeout: 120000 });
+  await page.waitForSelector('h2:has-text("Notizblock")', { timeout: 60000 }).catch(async (e) => { await page.screenshot({ path: '/tmp/nb-fail.png' }); console.log('STATUS', await page.textContent('body')); throw e; });
   const it2 = await alle(page);
   assert.equal(it2.filter((i) => i.type === 'memo').length, 1);
   const blobs = await page.evaluate(async () => (await (await import('/js/store.js')).allBlobIds()).length);
