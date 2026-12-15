@@ -1,14 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="de.meinegesundheit.app"
-    android:versionCode="1"
-    android:versionName="1.0">
+    android:versionCode="2"
+    android:versionName="2.0">
 
     <!-- Bewusst KEINE Internet-Berechtigung: die App kann technisch nicht ins Netz. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Nur für das Diktat im Notizblock; erkannt wird ausschließlich auf dem Gerät -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Entsperren mit Fingerabdruck (das Passwort bleibt der eigentliche Schlüssel) -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />

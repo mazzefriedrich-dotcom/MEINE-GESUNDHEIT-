@@ -270,3 +270,28 @@ export async function summaryPDF(z) {
   w.footer('Von der Patientin/dem Patienten selbst zusammengestellt mit „Meine Gesundheit“. Ohne Gewähr auf Vollständigkeit – bitte Originalbefunde beachten.');
   return w.blob();
 }
+
+// Passwort-QR-Code zum Ausdrucken: Entsperren durch Scannen, dazu das Passwort lesbar (falls die Kamera ausfällt)
+export async function passwordQrPDF({ qrPng, password, showPlain }) {
+  await ready();
+  const w = new Writer('Passwort-Karte');
+  w.h1('Meine Gesundheit – Passwort-Karte', `Erstellt am ${new Date().toLocaleDateString('de-DE')}`);
+  w.p('Diese Karte ist der Schlüssel zu allen Gesundheitsdaten. Wer sie hat, kann die App öffnen. Sicher aufbewahren (z. B. Ordner zu Hause und eine Kopie bei einer Vertrauensperson), nie zusammen mit dem Tablet.', { bold: true, color: [180, 35, 24] });
+  w.y += 2;
+  const size = 80;
+  w.doc.addImage(qrPng, 'PNG', (w.W - size) / 2, w.y, size, size);
+  w.y += size + 6;
+  w.p('So geht es: App öffnen → „Mit Passwort-QR-Code entsperren“ → Kamera auf diesen Code halten.', { size: 11 });
+  if (showPlain) {
+    w.h2('Passwort zum Abtippen');
+    w.doc.setFont('courier', 'bold'); w.doc.setFontSize(15);
+    const lines = w.doc.splitTextToSize(password, w.W - 2 * w.M);
+    for (const l of lines) { w.doc.text(l, w.M, w.y); w.y += 7; }
+    w.y += 2;
+    w.p('Groß-/Kleinschreibung und Leerzeichen genau so eingeben.', { size: 9.5, color: [90, 90, 90] });
+  }
+  w.h2('Wenn das Passwort geändert wird');
+  w.p('Diese Karte gilt dann nicht mehr. Neue Karte drucken und diese vernichten (zerreißen, Schredder).');
+  w.footer('Meine Gesundheit · Passwort-Karte · vertraulich');
+  return w.blob();
+}

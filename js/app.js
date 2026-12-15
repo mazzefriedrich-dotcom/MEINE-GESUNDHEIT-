@@ -6,7 +6,7 @@ import { buildICS } from './ics.js';
 import * as Stick from './stick.js';
 import { VERIFIED } from './verified.js';
 import { ocrImage, prepareImage, pdfToText, fhirToDocs, renderPdfPages, stopOcr, decodeDataMatrix, parseBMP, bmpToText } from './importers.js';
-import { laufzettelPDF, reportPDF, medPlanPDF, pharmacyPDF, contactsPDF, labTrendPDF, summaryPDF } from './pdfgen.js';
+import { laufzettelPDF, reportPDF, medPlanPDF, pharmacyPDF, contactsPDF, labTrendPDF, summaryPDF, passwordQrPDF } from './pdfgen.js';
 
 // ---------------- Hilfsfunktionen ----------------
 const $ = (s, r = document) => r.querySelector(s);
@@ -155,6 +155,19 @@ async function lockScreen() {
   const pw2 = setup ? h('input', { type: 'password', name: 'password2', autocomplete: 'new-password', placeholder: 'Passwort wiederholen' }) : null;
   const msg = h('p', { class: 'err' });
   const btn = h('button', { class: 'primary big', type: 'submit' }, setup ? 'Tresor anlegen' : 'Entsperren');
+  // Ohne Tippen: Fingerabdruck (Android-App) oder ausgedruckte Passwort-Karte
+  const quick = h('div', { class: 'quick-unlock' });
+  const submitWith = (p) => { pw.value = p; form.requestSubmit(); };
+  if (!setup) {
+    const sec = await S.getSecurity();
+    const b = bio();
+    if (b && b.bioAvailable() === 'ok' && b.bioEnrolled()) {
+      const go = async () => { const r = await bioCall('bioUnlock'); if (r.res) submitWith(r.res); else if (r.err) msg.textContent = r.err; };
+      quick.append(h('button', { type: 'button', class: 'big', onclick: go }, '👆 Mit Fingerabdruck entsperren'));
+      setTimeout(go, 400);
+    }
+    if (sec.qrUnlock) quick.append(h('button', { type: 'button', class: 'big', onclick: () => scanPasswordQr(submitWith) }, '🔑 Mit Passwort-Karte (QR) entsperren'));
+  }
   const form = h('form', { class: 'lock-card', autocomplete: 'on', onsubmit: async (e) => {
     e.preventDefault(); msg.textContent = '';
     if (setup) {
@@ -189,7 +202,7 @@ async function lockScreen() {
   h('p', { class: 'muted' }, setup
     ? 'Lege ein starkes Passwort fest. Damit werden alle Daten auf diesem Gerät verschlüsselt. Tipp: 5–6 zufällige Wörter. Auf Papier aufschreiben und an zwei getrennten Orten aufbewahren. Ohne das Passwort sind die Daten nicht wiederherstellbar.'
     : 'Deine Daten sind verschlüsselt. Bitte entsperren.'),
-  user, pw, pw2, btn, msg,
+  user, pw, pw2, btn, msg, quick,
   h('p', { class: 'tiny muted' }, '100 % offline · AES-256-Verschlüsselung · keine Cloud, kein Tracking'));
   if (sessionStorage.getItem('wiped')) { sessionStorage.removeItem('wiped'); msg.textContent = 'Nach zu vielen Fehlversuchen wurden alle Daten gelöscht.'; }
   app.append(form);
@@ -1901,13 +1914,17 @@ function einstellungenView() {
       h('label', { class: 'field' }, h('span', {}, 'Automatisch sperren nach (Minuten ohne Bedienung)'), h('select', { onchange: async (e) => { s.autolock = +e.target.value; await save(s); } }, [1, 2, 5, 10, 15, 30].map((m) => h('option', { value: m, selected: s.autolock === m }, m)))),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.lockOnHide, onchange: async (e) => { s.lockOnHide = e.target.checked; await save(s); } }), 'Sperren, wenn die App länger als 1 Minute im Hintergrund war'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!s.keepScans, onchange: async (e) => { s.keepScans = e.target.checked; await save(s); } }), 'Gescannte Fotos behalten (Standard: aus – nach „Geprüft“ bleibt nur der Text, das Papier-Original hast du ja)')),
+    unlockCard(),
     securityCard(),
     h('div', { class: 'card' }, h('strong', {}, 'App-Passwort ändern'),
       h('button', { onclick: async () => {
         const old = await askPassword('Aktuelles Passwort', 'Bitte das bisherige Passwort eingeben.'); if (!old) return;
         const nw = await askPassword('Neues Passwort', 'Mindestens 10 Zeichen. Danach den Zettel mit dem Passwort an beiden Orten erneuern! Fingerabdruck und Passwort-QR-Code müssen danach neu eingerichtet werden.', true); if (!nw) return;
         if (nw.length < 10) { toast('Mindestens 10 Zeichen.'); return; }
-        toast((await S.changePassword(old, nw)) ? 'Passwort geändert.' : 'Altes Passwort falsch.');
+        const ok = await S.changePassword(old, nw);
+        if (ok && bio()?.bioEnrolled()) bio().bioDisable();
+        toast(ok ? 'Passwort geändert. Fingerabdruck wurde ausgeschaltet und die alte Passwort-Karte gilt nicht mehr – beides neu einrichten. Danach gleich eine neue Sicherung machen.' : 'Altes Passwort falsch.', ok ? 8000 : 2600);
+        render();
       } }, '🔑 Passwort ändern')),
     h('div', { class: 'card' }, h('strong', {}, 'Speicher'), h('p', { class: 'small muted', id: 'quota' }, '…'),
       h('button', { onclick: async () => { const ok = await navigator.storage?.persist?.(); toast(ok ? 'Speicher ist als dauerhaft markiert.' : 'Browser hat dauerhaften Speicher nicht bestätigt – App installieren hilft.'); } }, 'Dauerhaften Speicher anfordern')),
@@ -1918,6 +1935,77 @@ function einstellungenView() {
         await S.wipeAll(); location.reload();
       } }, '🗑 Alles löschen')),
     (setTimeout(async () => { const e = await navigator.storage?.estimate?.(); const q = $('#quota'); if (e && q) q.textContent = `Belegt: ${(e.usage / 1048576).toFixed(1)} MB von ca. ${(e.quota / 1048576 / 1024).toFixed(1)} GB verfügbar.`; }, 0), null));
+}
+
+// ---------------- Entsperren ohne Tippen: Passwort-QR-Code und Fingerabdruck ----------------
+const QR_PREFIX = 'MG-PW1:';
+async function qrPng(text) {
+  const { default: qrcode } = await import('../lib/qrcode-generator.mjs');
+  qrcode.stringToBytes = (s) => [...new TextEncoder().encode(s)];
+  const q = qrcode(0, 'M'); q.addData(text, 'Byte'); q.make();
+  const n = q.getModuleCount(), cell = 10, pad = 4 * cell;
+  const c = h('canvas', { width: n * cell + 2 * pad, height: n * cell + 2 * pad });
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) g.fillRect(pad + x * cell, pad + y * cell, cell, cell);
+  return c.toDataURL('image/png');
+}
+const bio = () => (window.MGAndroid && window.MGAndroid.bioAvailable ? window.MGAndroid : null);
+function bioCall(method, arg) {
+  return new Promise((ok) => { window.MGBio = (res, err) => { window.MGBio = null; ok({ res, err }); }; arg === undefined ? bio()[method]() : bio()[method](arg); });
+}
+function unlockCard() {
+  const box = h('div', { class: 'card' }, h('strong', {}, '🔓 Entsperren ohne langes Tippen'), h('p', { class: 'small muted' }, 'Lädt …'));
+  (async () => {
+    const sec = await S.getSecurity();
+    const b = bio();
+    const bioState = b ? b.bioAvailable() : 'none'; // ok | none | no_hardware | not_enrolled
+    box.replaceChildren(h('strong', {}, '🔓 Entsperren ohne langes Tippen'),
+      h('p', { class: 'small muted' }, 'Das Passwort bleibt immer nötig für: Sicherung einlesen, neues Gerät, nach Passwortwechsel und wenn am Gerät neue Fingerabdrücke angelegt wurden.'),
+      h('h4', {}, '👆 Fingerabdruck'),
+      !b ? h('p', { class: 'small' }, 'Nur in der Android-App möglich.')
+        : bioState === 'old' ? h('p', { class: 'small' }, 'Erst ab Android 11 möglich.') : bioState === 'no_hardware' ? h('p', { class: 'small' }, 'Dieses Gerät hat keinen geeigneten Fingerabdruck-Sensor.')
+          : bioState === 'not_enrolled' ? h('p', { class: 'small' }, 'Am Gerät ist noch kein Fingerabdruck eingerichtet (Android-Einstellungen → Sicherheit).')
+            : b.bioEnrolled() ? h('div', {}, h('p', { class: 'small' }, '✅ Eingeschaltet.'), h('button', { class: 'small', onclick: async () => { b.bioDisable(); toast('Fingerabdruck ausgeschaltet.'); render(); } }, 'Ausschalten'))
+              : h('button', { class: 'primary', onclick: async () => {
+                const pw = await askPassword('Fingerabdruck einschalten', 'Bitte das App-Passwort eingeben. Es wird mit einem Schlüssel im Sicherheitschip des Geräts verschlüsselt, der nur nach Fingerabdruck freigegeben wird.');
+                if (!pw) return;
+                if (!(await S.checkPassword(pw))) { toast('Passwort falsch.'); return; }
+                const r = await bioCall('bioEnroll', pw);
+                toast(r.res === 'ok' ? 'Fingerabdruck eingeschaltet.' : r.err || 'Abgebrochen.', 5000); render();
+              } }, '👆 Fingerabdruck einschalten'),
+      h('h4', {}, '🔑 Passwort-QR-Code'),
+      h('p', { class: 'small muted' }, 'Ausgedruckte Karte mit QR-Code: Kamera drauf halten, App ist offen. Der Zettel IST der Schlüssel – sicher aufbewahren. Das Passwort steht zusätzlich lesbar darauf (falls die Kamera ausfällt).'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!sec.qrUnlock, onchange: async (e) => { sec.qrUnlock = e.target.checked; await S.setSecurity(sec); } }), 'Knopf „Mit Passwort-QR-Code entsperren“ auf dem Sperrbildschirm zeigen'),
+      h('button', { onclick: async () => {
+        const pw = await askPassword('Passwort-Karte drucken', 'Bitte das App-Passwort eingeben.');
+        if (!pw) return;
+        if (!(await S.checkPassword(pw))) { toast('Passwort falsch.'); return; }
+        const blob = await passwordQrPDF({ qrPng: await qrPng(QR_PREFIX + pw), password: pw, showPlain: true });
+        sec.qrUnlock = true; await S.setSecurity(sec);
+        shareOrDownload(blob, 'Passwort-Karte.pdf'); render();
+      } }, '🖨 Passwort-Karte (PDF) erstellen'));
+  })();
+  return box;
+}
+// Sperrbildschirm: QR-Code mit der Kamera lesen
+async function scanPasswordQr(onPassword) {
+  const video = h('video', { autoplay: true, playsinline: true, muted: true, class: 'qrvideo' });
+  let st, stop = false;
+  const close = () => { stop = true; st?.getTracks().forEach((t) => t.stop()); bg.remove(); };
+  const bg = h('div', { class: 'modal-bg' }, h('div', { class: 'modal' }, h('h3', {}, 'Passwort-Karte scannen'), video,
+    h('p', { class: 'small muted' }, 'QR-Code der Passwort-Karte in die Mitte halten.'),
+    h('div', { class: 'row end' }, h('button', { class: 'ghost', onclick: close }, 'Abbrechen'))));
+  document.body.append(bg);
+  try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }); video.srcObject = st; }
+  catch (e) { close(); toast('Kamera nicht verfügbar.'); return; }
+  const c = document.createElement('canvas');
+  while (!stop) {
+    await new Promise((r) => setTimeout(r, 350));
+    if (!video.videoWidth) continue;
+    c.width = video.videoWidth; c.height = video.videoHeight; c.getContext('2d').drawImage(video, 0, 0);
+    const t = await decodeDataMatrix(c).catch(() => null);
+    if (t && t.startsWith(QR_PREFIX)) { close(); onPassword(t.slice(QR_PREFIX.length)); return; }
+  }
 }
 
 function securityCard() {

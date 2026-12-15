@@ -19,6 +19,12 @@ import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
 import android.provider.DocumentsContract;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
+import android.os.CancellationSignal;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyPermanentlyInvalidatedException;
+import android.security.keystore.KeyProperties;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -45,6 +51,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 
 /**
  * Hülle für die Offline-App "Meine Gesundheit".
@@ -489,6 +500,92 @@ public class MainActivity extends Activity {
         return f;
     }
 
+    // ---------- Fingerabdruck: App-Passwort wird mit einem Schlüssel im Sicherheitschip verschlüsselt,
+    // den Android nur nach erfolgreichem Fingerabdruck (starke Biometrie) freigibt. Neue Fingerabdrücke am Gerät
+    // machen den Schlüssel ungültig → dann ist wieder das Passwort nötig. Ab Android 11.
+    private static final String BIO_KEY = "mg_bio_key";
+
+    String bioState() {
+        if (Build.VERSION.SDK_INT < 30) return "old";
+        BiometricManager bm = getSystemService(BiometricManager.class);
+        if (bm == null) return "no_hardware";
+        int r = bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG);
+        if (r == BiometricManager.BIOMETRIC_SUCCESS) return "ok";
+        if (r == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED) return "not_enrolled";
+        return "no_hardware";
+    }
+
+    private void bioResult(String res, String err) {
+        runOnUiThread(() -> web.evaluateJavascript("window.MGBio&&window.MGBio(" + (res == null ? "null" : jsStr(res)) + "," + (err == null ? "null" : jsStr(err)) + ")", null));
+    }
+
+    private void bioDisableNow() {
+        prefs().edit().remove("bioCt").remove("bioIv").apply();
+        try { KeyStore ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null); ks.deleteEntry(BIO_KEY); } catch (Exception ignored) { }
+    }
+
+    private SecretKey bioKey(boolean create) throws Exception {
+        KeyStore ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null);
+        if (create) {
+            ks.deleteEntry(BIO_KEY);
+            KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            KeyGenParameterSpec.Builder b = new KeyGenParameterSpec.Builder(BIO_KEY, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256)
+                .setUserAuthenticationRequired(true).setInvalidatedByBiometricEnrollment(true)
+                .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG);
+            kg.init(b.build());
+            return kg.generateKey();
+        }
+        return (SecretKey) ks.getKey(BIO_KEY, null);
+    }
+
+    private void bioPrompt(String subtitle, Cipher cipher, java.util.function.Consumer<Cipher> ok) {
+        BiometricPrompt p = new BiometricPrompt.Builder(this)
+            .setTitle("Meine Gesundheit")
+            .setSubtitle(subtitle)
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            .setNegativeButton("Passwort eingeben", getMainExecutor(), (d, w) -> bioResult(null, null))
+            .build();
+        p.authenticate(new BiometricPrompt.CryptoObject(cipher), new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+            @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { ok.accept(r.getCryptoObject().getCipher()); }
+            @Override public void onAuthenticationError(int code, CharSequence msg) {
+                boolean cancel = code == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED || code == BiometricPrompt.BIOMETRIC_ERROR_CANCELED;
+                bioResult(null, cancel ? null : String.valueOf(msg));
+            }
+        });
+    }
+
+    private void bioEnrollNow(String password) {
+        if (Build.VERSION.SDK_INT < 30 || !"ok".equals(bioState())) { bioResult(null, "Fingerabdruck ist auf diesem Gerät nicht verfügbar."); return; }
+        try {
+            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.ENCRYPT_MODE, bioKey(true));
+            bioPrompt("Fingerabdruck zum Einschalten auflegen", c, (ci) -> {
+                try {
+                    byte[] ct = ci.doFinal(password.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    prefs().edit().putString("bioCt", Base64.encodeToString(ct, Base64.NO_WRAP)).putString("bioIv", Base64.encodeToString(ci.getIV(), Base64.NO_WRAP)).apply();
+                    bioResult("ok", null);
+                } catch (Exception e) { bioDisableNow(); bioResult(null, "Einrichten fehlgeschlagen."); }
+            });
+        } catch (Exception e) { bioDisableNow(); bioResult(null, "Einrichten fehlgeschlagen: " + e.getClass().getSimpleName()); }
+    }
+
+    private void bioUnlockNow() {
+        String ct = prefs().getString("bioCt", null), iv = prefs().getString("bioIv", null);
+        if (Build.VERSION.SDK_INT < 30 || ct == null || iv == null) { bioResult(null, null); return; }
+        try {
+            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.DECRYPT_MODE, bioKey(false), new GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)));
+            bioPrompt("Fingerabdruck auflegen", c, (ci) -> {
+                try { bioResult(new String(ci.doFinal(Base64.decode(ct, Base64.NO_WRAP)), java.nio.charset.StandardCharsets.UTF_8), null); }
+                catch (Exception e) { bioResult(null, "Fingerabdruck-Entsperren fehlgeschlagen – bitte Passwort eingeben."); }
+            });
+        } catch (KeyPermanentlyInvalidatedException e) {
+            bioDisableNow();
+            bioResult(null, "Am Gerät wurden Fingerabdrücke geändert. Aus Sicherheitsgründen bitte das Passwort eingeben und den Fingerabdruck danach neu einschalten.");
+        } catch (Exception e) { bioDisableNow(); bioResult(null, "Fingerabdruck nicht mehr gültig – bitte Passwort eingeben und neu einschalten."); }
+    }
+
     // ---------- Diktat: NUR Spracherkennung auf dem Gerät (Android 12+), nie über das Internet ----------
     static boolean onDeviceDictation(Context c) {
         if (Build.VERSION.SDK_INT < 31) return false;
@@ -648,6 +745,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean stickDelete(String name) {
             try { Uri f = stickFile(safeName(name), false); return f == null || DocumentsContract.deleteDocument(getContentResolver(), f); } catch (Exception e) { return false; }
         }
+
+        @JavascriptInterface public String bioAvailable() { return bioState(); }
+        @JavascriptInterface public boolean bioEnrolled() { return prefs().getString("bioCt", null) != null; }
+        @JavascriptInterface public void bioDisable() { bioDisableNow(); }
+        @JavascriptInterface public void bioEnroll(String password) { runOnUiThread(() -> bioEnrollNow(password)); }
+        @JavascriptInterface public void bioUnlock() { runOnUiThread(MainActivity.this::bioUnlockNow); }
 
         @JavascriptInterface public boolean dictateAvailable() { return onDeviceDictation(MainActivity.this); }
         @JavascriptInterface public void dictate() { runOnUiThread(MainActivity.this::startDictation); }
