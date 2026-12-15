@@ -1,0 +1,33 @@
+ERFUNDENES TESTDOKUMENT – KEINE ECHTEN DATEN
+
+Praxis Dr. med. Max Beispiel · Musterweg 7 · 12345 Musterstadt · Tel. 0123 4567890
+
+Musterstadt, 03.11.2026
+
+Arztbrief
+
+Patientin: Frau Erika Mustermann, geb. 12.08.1964
+Versichertennummer: X123456789
+
+Diagnosen:
+- Arterielle Hypertonie (I10.90)
+- Diabetes mellitus Typ 2 (E11.90)
+
+Befund:
+Blutdruck 148/92 mmHg. Leichte Belastungsdyspnoe. Sonographie Abdomen ohne pathologischen Befund.
+
+Laborwerte vom 01.11.2026:
+Kalium 5,6 mmol/l 3,5 - 5,1 H
+Kreatinin 1,3 mg/dl 0,5 - 0,9 H
+HbA1c 7,4 % 4,0 - 6,0 H
+Hämoglobin 13,1 g/dl 12,0 - 16,0
+
+Medikation:
+Ramipril 5 mg 1-0-0
+Metformin 1000 mg 1-0-1
+
+Procedere:
+Bitte Kontrolle der Nierenwerte in 4 Wochen. Wiedervorstellung in 3 Monaten.
+
+Mit freundlichen Grüßen
+Dr. med. Max Beispiel

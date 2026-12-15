@@ -1,0 +1,6 @@
+{
+  "name": "meine-gesundheit-entwicklung",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test tests/unit/*.test.mjs tests/browser/*.test.mjs" }
+}
