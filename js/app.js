@@ -81,6 +81,9 @@ let viewArg = null;
 let kb = buildKB([]);
 const ocrJobs = new Map();
 const byType = (t) => items.filter((i) => i.type === t);
+// Abgesetzte Medikamente (Feld until in der Vergangenheit) bleiben im Verlauf, zählen aber nirgends mehr als aktuell
+const isActiveMed = (m, day = today()) => !m.until || m.until > day;
+const activeMeds = () => byType('med').filter((m) => isActiveMed(m));
 const getItem = (id) => items.find((i) => i.id === id);
 const profile = () => getItem('profile') || { id: 'profile', type: 'profile' };
 const settings = () => getItem('settings') || { id: 'settings', type: 'settings', autolock: 5, lockOnHide: true, neutralIcs: true };
@@ -574,7 +577,7 @@ function tabExplain(d) {
   const a = analyze(d.text, kb);
   const sec = (title, content, open = true) => content ? h('details', { class: 'card', open }, h('summary', {}, title), content) : null;
   const rem = findReminders(d.text, d.date);
-  const myMeds = byType('med').map((m) => findMeds(m.name, kb.meds)[0]).filter(Boolean);
+  const myMeds = activeMeds().map((m) => findMeds(m.name, kb.meds)[0]).filter(Boolean);
   const inter = interactionsFor([...a.meds, ...myMeds]).filter((i) => i.between.some((n) => a.meds.some((m) => m.n === n)));
   return h('div', {},
     disclaimer(),
@@ -893,7 +896,7 @@ function suggestLaufzettel() {
     a.abnormal.forEach((l) => qs.add(`Mein ${l.name}-Wert ist ${l.status} (${l.raw} ${l.unit}) – was bedeutet das für mich, muss ich etwas tun?`));
     if (a.icd.length || a.terms.some((t) => /V\.\s?a\./.test(d.text))) qs.add(`Was genau bedeutet der Befund „${d.title}“ für mich?`);
   }
-  const meds = byType('med');
+  const meds = activeMeds();
   const inter = interactionsFor(meds.map((m) => findMeds(m.name, kb.meds)[0]).filter(Boolean));
   if (inter.length) qs.add('Passen meine Medikamente zusammen? (Die App hat mögliche Wechselwirkungen gefunden.)');
   if (meds.length) qs.add('Muss ich an meinen Medikamenten etwas ändern? Wie lange soll ich sie nehmen?');
@@ -903,7 +906,7 @@ function suggestLaufzettel() {
 }
 function laufzettelData() {
   const p = profile();
-  const meds = lz.includeMeds ? byType('med') : [];
+  const meds = lz.includeMeds ? activeMeds() : [];
   const kbMeds = meds.map((m) => findMeds(m.name, kb.meds)[0]).filter(Boolean);
   const diary = lz.includeDiary ? byType('diary').filter((x) => x.date >= new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)).sort((a, b) => a.date.localeCompare(b.date)) : [];
   return {
@@ -935,7 +938,7 @@ function laufzettelView() {
       docs.length ? docs.slice(0, 30).map((d) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: lz.docIds.includes(d.id), onchange: (e) => { lz.docIds = e.target.checked ? [...lz.docIds, d.id] : lz.docIds.filter((x) => x !== d.id); } }), `${d.title} (${de(d.date)})`)) : h('p', { class: 'muted small' }, 'Noch keine Dokumente.')),
     h('div', { class: 'card' },
       chk('includePerson', 'Persönliche Daten aus dem Profil aufnehmen'),
-      chk('includeMeds', `Medikamentenliste aufnehmen (${byType('med').length})`),
+      chk('includeMeds', `Medikamentenliste aufnehmen (${activeMeds().length})`),
       chk('includeDiary', 'Beschwerde-Tagebuch der letzten 30 Tage aufnehmen'),
       h('p', { class: 'small muted' }, 'Diagnosen und Allergien kommen aus Mehr → Profil.')),
     h('div', { class: 'row wrap' },
@@ -1072,7 +1075,7 @@ async function makeSummary(opts) {
     p: { name: [p.firstName, p.lastName].filter(Boolean).join(' '), birthDate: p.birthDate, address: [p.street, [p.zip, p.city].filter(Boolean).join(' ')].filter(Boolean).join(', '), insurer: p.insurer, insuranceNo: opts.insurance ? p.insuranceNo : '', bloodType: p.bloodType, emergency: p.emergency },
     allergies: p.allergies || '', diagnoses: (p.diagnoses || '').split('\n').map((x) => x.trim()).filter(Boolean), icd: icd.slice(0, 25), surgeries: p.surgeries || '', implants: p.implants || '', livingWill: p.livingWill || '', poa: p.poa || '', organDonation: p.organDonation || '',
     vaccs: byType('vacc').sort((a, b) => b.date.localeCompare(a.date)).map((v) => ({ ...v, next: v.years ? addYears(v.date, v.years) : '' })),
-    meds: byType('med'), labs: [...labs.values()].filter((l) => l.status === 'hoch' || l.status === 'niedrig').slice(0, 20),
+    meds: activeMeds(), labs: [...labs.values()].filter((l) => l.status === 'hoch' || l.status === 'niedrig').slice(0, 20),
     docs: docs.filter((d) => d.category !== 'Notiz' && d.category !== 'Recherche').slice(0, opts.docCount),
     contacts: byType('contact').filter((c) => !/Apotheke|Sonstiges/.test(c.role)),
     symptoms: byType('diary').filter((x) => x.date >= since).sort((a, b) => b.date.localeCompare(a.date)),
@@ -1121,7 +1124,7 @@ function mehrView() {
     tile('profil', '👤', 'Profil & Vorerkrankungen', 'Für Laufzettel und Anonymisierung'),
     tile('kontakte', '📇', 'Wichtige Kontakte', `${byType('contact').length} Einträge · Hausarzt, Kliniken, Kasse, Notfall`),
     tile('labor', '🧪', 'Laborwerte im Verlauf', 'Tabelle über alle Befunde, auch als PDF'),
-    tile('meds', '💊', 'Meine Medikamente', `${byType('med').length} Einträge · Wechselwirkungs-Check`),
+    tile('meds', '💊', 'Meine Medikamente', `${activeMeds().length} aktuell · Verlauf · Plan einlesen · Wechselwirkungs-Check`),
     tile('tagebuch', '📓', 'Beschwerde-Tagebuch', `${byType('diary').length} Einträge`),
     tile('wissen', '📚', 'Wissen & Begriffe', 'Nachschlagen, eigene Einträge, Updates'),
     tile('recherche', '🌐', 'Internet-Recherche', 'Freitext anonymisieren und Antwort zurückholen'),
@@ -1155,28 +1158,65 @@ function profilView() {
     vaccCard());
 }
 
+let medTab = 'aktuell';
+let medRange = { from: '', to: '' };
+const kbMed = (m) => findMeds(m.name, kb.meds)[0];
+function interCard(list, title) {
+  const inter = interactionsFor(list.map(kbMed).filter(Boolean));
+  return inter.length ? h('div', { class: 'card warnbox' }, h('strong', {}, title), h('ul', {}, inter.map((i) => h('li', {}, i.msg, qb(i), h('div', { class: 'small muted' }, i.between.join(' + ')))))) : null;
+}
+function medCard(m, active) {
+  const k = kbMed(m);
+  return h('div', { class: 'card' + (active ? '' : ' faded') },
+    h('div', { class: 'row between' }, h('strong', {}, m.name), h('span', { class: 'chip' }, m.schedule || '')),
+    h('div', { class: 'small muted' }, [m.dose, m.reason, m.since && 'seit ' + de(m.since), m.until && 'abgesetzt ' + de(m.until)].filter(Boolean).join(' · ')),
+    active ? (k ? h('div', { class: 'small' }, h('b', {}, 'Beachten: '), k.b, qb(k)) : h('div', { class: 'small muted' }, 'Kein Grundwissen hinterlegt – unter „Wissen“ ergänzen.')) : null,
+    (m.history || []).length ? h('details', { class: 'small' }, h('summary', {}, `Änderungen (${m.history.length})`), h('ul', {}, m.history.map((x) => h('li', {}, `${de(x.date)}: vorher ${[x.dose, x.schedule].filter(Boolean).join(', ') || '–'}${x.src ? ' (' + x.src + ')' : ''}`)))) : null,
+    m.note ? h('div', { class: 'small' }, m.note) : null,
+    h('div', { class: 'row wrap' }, h('button', { class: 'small', onclick: () => editMed(m) }, 'Bearbeiten'),
+      active ? h('button', { class: 'small', onclick: () => medReminder(m) }, '⏰ Einnahme-Erinnerung') : null,
+      active ? h('button', { class: 'small', onclick: async () => { const d = await modal('Abgesetzt seit', h('input', { type: 'date', id: 'untilI', value: today() }), [{ label: 'Absetzen', fn: () => $('#untilI').value || today() }]); if (d) { m.until = d; await save(m); render(); } } }, '⏹ Abgesetzt')
+        : h('button', { class: 'small', onclick: async () => { delete m.until; await save(m); render(); } }, '↩ Wieder aufnehmen'),
+      h('button', { class: 'small danger', onclick: async () => { if (await confirmBox('Medikament löschen?', 'Es verschwindet auch aus dem Verlauf. Wenn du es nur nicht mehr nimmst, tippe besser auf „Abgesetzt“.', 'Löschen')) { await remove(m); render(); } } }, 'Löschen')));
+}
+// Verlauf: welche Medikamente liefen in einem Zeitraum gleichzeitig? (Wechselwirkungen auch rückblickend)
+function medTimeline(all) {
+  const from = medRange.from || all.map((m) => m.since).filter(Boolean).sort()[0] || today();
+  const to = medRange.to || today();
+  const inRange = all.filter((m) => (!m.since || m.since <= to) && (!m.until || m.until >= from));
+  const span = Math.max(1, (new Date(to) - new Date(from)) / 86400000);
+  const pos = (iso) => Math.min(100, Math.max(0, ((new Date(iso) - new Date(from)) / 86400000) / span * 100));
+  return h('div', {},
+    h('p', { class: 'small muted' }, 'Zeitraum wählen: Die App zeigt, welche Medikamente darin genommen wurden, und prüft sie gegeneinander – nur mit hinterlegten Hinweisen (Kennzeichnung geprüft / nicht bestätigt).'),
+    h('div', { class: 'grid2' },
+      h('label', { class: 'field' }, h('span', {}, 'Von'), h('input', { type: 'date', value: from, onchange: (e) => { medRange.from = e.target.value; render(); } })),
+      h('label', { class: 'field' }, h('span', {}, 'Bis'), h('input', { type: 'date', value: to, onchange: (e) => { medRange.to = e.target.value; render(); } }))),
+    inRange.length ? h('div', { class: 'card timeline' }, inRange.sort((a, b) => (a.since || '').localeCompare(b.since || '')).map((m) => {
+      const l = m.since ? pos(m.since) : 0, r = m.until ? pos(m.until) : 100;
+      return h('div', { class: 'tl-row' }, h('div', { class: 'tl-name small' }, `${m.name}${m.dose ? ' ' + m.dose : ''}`),
+        h('div', { class: 'tl-track' }, h('div', { class: 'tl-bar' + (isActiveMed(m) ? '' : ' off'), style: `left:${l}%;width:${Math.max(2, r - l)}%`, title: `${m.since ? de(m.since) : 'unbekannt'} – ${m.until ? de(m.until) : 'heute'}` })));
+    }), h('div', { class: 'row between small muted' }, h('span', {}, de(from)), h('span', {}, de(to)))) : h('div', { class: 'empty' }, 'In diesem Zeitraum keine Medikamente eingetragen.'),
+    interCard(inRange, '⚠️ Mögliche Wechselwirkungen im gewählten Zeitraum'),
+    h('p', { class: 'small muted' }, 'Ohne „Seit“-Datum gilt ein Medikament als schon immer genommen. Datum unter „Bearbeiten“ nachtragen, dann wird der Verlauf genauer.'));
+}
 function medsView() {
-  const meds = byType('med');
-  const kbm = meds.map((m) => ({ m, k: findMeds(m.name, kb.meds)[0] }));
-  const inter = interactionsFor(kbm.map((x) => x.k).filter(Boolean));
+  const all = byType('med');
+  const act = all.filter((m) => isActiveMed(m));
+  const old = all.filter((m) => !isActiveMed(m)).sort((a, b) => b.until.localeCompare(a.until));
+  const tabs = [['aktuell', `Aktuell (${act.length})`], ['verlauf', 'Verlauf'], ['abgesetzt', `Abgesetzt (${old.length})`]];
   return h('section', {}, back(), h('h2', {}, 'Meine Medikamente'),
     h('div', { class: 'row wrap' },
       h('button', { class: 'primary', onclick: () => editMed() }, '+ Medikament'),
-      h('button', { onclick: () => { scanMode = 'medplan'; go('scan'); } }, '📷 Medikationsplan scannen'),
-      meds.length ? h('button', { onclick: medReminders }, '⏰ Einnahme-Erinnerungen') : null,
-      meds.length ? h('button', { onclick: travelPlan }, '🧳 Tablettenplan / Reise') : null,
-      meds.length ? h('button', { onclick: pharmacyCheck }, '🏪 Apotheken-Rückfrage (PDF)') : null),
-    h('p', { class: 'small muted' }, 'Medikationsplan scannen: '+'Ganze Seite fotografieren, mit dem Code unten rechts. Der Code enthält Dosierung und Einnahmezeiten, die Medikamentennamen stehen aber meist nur im Text. Bei mehreren Seiten jede Seite einzeln aufnehmen.'),
-    inter.length ? h('div', { class: 'card warnbox' }, h('strong', {}, '⚠️ Mögliche Wechselwirkungen – bitte ärztlich/in der Apotheke prüfen'), h('ul', {}, inter.map((i) => h('li', {}, i.msg, qb(i), h('div', { class: 'small muted' }, i.between.join(' + ')))))) : null,
-    kbm.map(({ m, k }) => h('div', { class: 'card' },
-      h('div', { class: 'row between' }, h('strong', {}, m.name), h('span', { class: 'chip' }, m.schedule || '')),
-      h('div', { class: 'small muted' }, [m.dose, m.reason, m.since && 'seit ' + de(m.since)].filter(Boolean).join(' · ')),
-      k ? h('div', { class: 'small' }, h('b', {}, 'Beachten: '), k.b, qb(k)) : h('div', { class: 'small muted' }, 'Kein Grundwissen hinterlegt – unter „Wissen“ ergänzen.'),
-      m.note ? h('div', { class: 'small' }, m.note) : null,
-      h('div', { class: 'row wrap' }, h('button', { class: 'small', onclick: () => editMed(m) }, 'Bearbeiten'),
-        h('button', { class: 'small', onclick: () => medReminder(m) }, '⏰ Einnahme-Erinnerung'),
-        h('button', { class: 'small danger', onclick: async () => { await remove(m); render(); } }, 'Löschen')))),
-    meds.length ? null : h('div', { class: 'empty' }, 'Noch keine Medikamente eingetragen.'));
+      h('button', { onclick: () => { scanMode = 'medplan'; go('scan'); } }, '📷 Plan fotografieren'),
+      h('button', { onclick: importMedPlanFile }, '📄 Plan/Liste als PDF oder Bild'),
+      act.length ? h('button', { onclick: medReminders }, '⏰ Einnahme-Erinnerungen') : null,
+      act.length ? h('button', { onclick: travelPlan }, '🧳 Tablettenplan / Reise') : null,
+      act.length ? h('button', { onclick: pharmacyCheck }, '🏪 Apotheken-Rückfrage (PDF)') : null),
+    h('p', { class: 'small muted' }, 'Plan einlesen geht mit und ohne Code: bundeseinheitlicher Medikationsplan, Klinik-Entlassplan, Ausdruck oder PDF aus der Kassen-App/ePA. Jeder erkannte Eintrag wird dir vor der Übernahme gezeigt und mit deiner bisherigen Liste verglichen.'),
+    h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('button', { class: medTab === k ? 'on' : '', onclick: () => { medTab = k; render(); } }, l))),
+    medTab === 'verlauf' ? medTimeline(all)
+      : medTab === 'abgesetzt' ? h('div', {}, old.map((m) => medCard(m, false)), old.length ? null : h('div', { class: 'empty' }, 'Keine abgesetzten Medikamente.'))
+        : h('div', {}, interCard(act, '⚠️ Mögliche Wechselwirkungen – bitte ärztlich/in der Apotheke prüfen'), act.map((m) => medCard(m, true)), act.length ? null : h('div', { class: 'empty' }, 'Noch keine Medikamente eingetragen.')));
 }
 async function editMed(m = null) {
   const x = m ? { ...m } : { id: S.uid(), type: 'med', name: '', dose: '', schedule: '', reason: '', since: '', note: '', createdAt: Date.now() };
@@ -1184,35 +1224,89 @@ async function editMed(m = null) {
   const dl = h('datalist', { id: 'medlist' }, kb.meds.map((k) => h('option', { value: k.n })));
   const ok = await modal(m ? 'Medikament bearbeiten' : 'Medikament hinzufügen', h('div', {}, dl,
     i('name', 'Name / Wirkstoff', { list: 'medlist' }), h('div', { class: 'grid2' }, i('dose', 'Stärke', { placeholder: 'z. B. 5 mg' }), i('schedule', 'Einnahme', { placeholder: 'z. B. 1-0-1' })),
-    i('reason', 'Wofür'), i('since', 'Seit', { type: 'date' }), i('note', 'Notiz')),
+    i('reason', 'Wofür'), h('div', { class: 'grid2' }, i('since', 'Seit', { type: 'date' }), i('until', 'Abgesetzt am (leer = nehme ich noch)', { type: 'date' })), i('note', 'Notiz')),
   [{ label: 'Speichern', fn: () => !!x.name }]);
-  if (ok) { await save(x); render(); }
+  if (!ok) return;
+  if (!x.until) delete x.until;
+  if (m && (m.dose !== x.dose || m.schedule !== x.schedule)) x.history = [...(m.history || []), { date: today(), dose: m.dose, schedule: m.schedule, src: 'von Hand geändert' }];
+  await save(x); render();
 }
-async function importMedsFromDoc(d) {
+async function importMedPlanFile() {
+  const files = await pickFile('image/*,application/pdf', true);
+  if (!files.length) return;
+  const blobs = [], srcs = [];
+  for (const f of files) {
+    const bytes = await readBytes(f);
+    const mime = f.type || (f.name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+    blobs.push({ id: await S.putBlob(bytes, mime), mime, name: f.name });
+    srcs.push({ kind: mime === 'application/pdf' ? 'pdf' : 'img', bytes, mime });
+  }
+  const d = await newDoc({ title: 'Medikationsplan ' + new Date().toLocaleDateString('de-DE'), category: 'Medikation', blobs, titleEdited: true });
+  toast('Plan wird gelesen …', 4000);
+  docTab = 'erklaerung'; go('doc', d.id);
+  await runOcrForDoc(d, srcs);
+  await importMedsFromDoc(getItem(d.id), { fullPlan: true });
+}
+const medKey = (n) => {
+  const t = (n || '').trim();
+  const k = findMeds(t, kb.meds)[0] || kb.meds.find((x) => x.n.length >= 5 && t.toLowerCase().startsWith(x.n.toLowerCase()));
+  return (k ? k.n : t).toLowerCase();
+};
+// Erkannte Medikamente vorschlagen und mit der bisherigen Liste vergleichen; nichts ohne Bestätigung übernehmen
+async function importMedsFromDoc(d, { fullPlan = false } = {}) {
   if (!d) return;
   const list = d.bmp ? d.bmp.meds.map((m) => ({ ...m })) : parseMedPlan(d.text, kb.meds);
   if (!list.length) { toast('Keine Medikamente erkannt. Du kannst sie unter „Meine Medikamente“ von Hand eintragen.', 4000); return; }
-  const existing = new Set(byType('med').map((m) => m.name.toLowerCase()));
-  list.forEach((m) => { m.sel = !existing.has(m.name.toLowerCase()); });
+  const all = byType('med');
+  const byKey = new Map(all.map((m) => [medKey(m.name), m]));
+  for (const m of list) {
+    const old = byKey.get(medKey(m.name));
+    m.old = old;
+    if (!old) { m.state = 'neu'; m.sel = true; }
+    else if (!isActiveMed(old)) { m.state = 'abgesetzt'; m.sel = false; }
+    else if ((m.dose || '') !== (old.dose || '') || (m.schedule || '') !== (old.schedule || '')) { m.state = 'geändert'; m.sel = true; }
+    else { m.state = 'gleich'; m.sel = false; }
+  }
+  const newKeys = new Set(list.map((m) => medKey(m.name)));
+  const missing = all.filter((m) => isActiveMed(m) && !newKeys.has(medKey(m.name))).map((m) => ({ m, sel: false }));
+  let isFull = fullPlan || !!d.bmp;
+  missing.forEach((x) => { x.sel = isFull; });
+  const label = { neu: '🆕 neu', gleich: '＝ unverändert', 'geändert': '✏️ geändert', abgesetzt: '⚠️ war abgesetzt' };
   const inp = (m, k, ph) => h('input', { value: m[k] || '', placeholder: ph, oninput: (e) => { m[k] = e.target.value; } });
-  const ok = await modal('Medikamente übernehmen', h('div', {},
-    h('p', { class: 'small muted' }, 'Bitte prüfen und korrigieren – die Erkennung kann sich irren. Einnahme z. B. 1-0-1 (morgens-mittags-abends) oder 1-0-1-0 (mit nachts).'),
+  const missBox = h('div', {}, missing.map((x) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: x.sel, onchange: (e) => { x.sel = e.target.checked; } }), `${x.m.name} ${x.m.dose || ''} – als abgesetzt markieren`)));
+  const ok = await modal('Plan prüfen und übernehmen', h('div', {},
+    h('p', { class: 'small muted' }, 'Bitte jeden Eintrag mit dem Papier vergleichen und korrigieren – die Erkennung kann sich irren. Einnahme z. B. 1-0-1 (morgens-mittags-abends) oder 1-0-1-0 (mit nachts).'),
     d.bmp && d.bmp.meds.some((m) => /^PZN/.test(m.name)) ? h('p', { class: 'small warn' }, 'Einige Einträge enthalten nur die Pharmazentralnummer (PZN). Bitte den Namen vom Ausdruck abschreiben.') : null,
-    list.map((m) => h('div', { class: 'card' },
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: m.sel, onchange: (e) => { m.sel = e.target.checked; } }), existing.has(m.name.toLowerCase()) ? 'Übernehmen (schon in der Liste)' : 'Übernehmen'),
-      inp(m, 'name', 'Name'), h('div', { class: 'grid2' }, inp(m, 'dose', 'Stärke'), inp(m, 'schedule', 'Einnahme 1-0-1')), inp(m, 'reason', 'Wofür')))),
+    list.map((m) => h('div', { class: 'card' + (m.state === 'abgesetzt' ? ' warnbox' : '') },
+      h('div', { class: 'row between' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: m.sel, onchange: (e) => { m.sel = e.target.checked; } }), 'Übernehmen'), h('span', { class: 'chip' }, label[m.state])),
+      m.old ? h('div', { class: 'small muted' }, `Bisher: ${[m.old.dose, m.old.schedule].filter(Boolean).join(', ') || '–'}${m.old.until ? ` · abgesetzt am ${de(m.old.until)} – nur übernehmen, wenn es wirklich wieder verordnet ist` : ''}`) : null,
+      m.unknown ? h('div', { class: 'small warn' }, 'Name nicht im eingebauten Wissen – bitte genau mit dem Papier vergleichen.') : null,
+      inp(m, 'name', 'Name'), h('div', { class: 'grid2' }, inp(m, 'dose', 'Stärke'), inp(m, 'schedule', 'Einnahme 1-0-1')), inp(m, 'reason', 'Wofür'),
+      m.line ? h('div', { class: 'tiny muted' }, 'Gelesen: ' + m.line) : null)),
+    missing.length ? h('div', { class: 'card' }, h('strong', {}, `Nicht (mehr) im neuen Plan: ${missing.length}`),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: isFull, onchange: (e) => { isFull = e.target.checked; missing.forEach((x) => { x.sel = isFull; }); missBox.querySelectorAll('input').forEach((c) => { c.checked = isFull; }); } }), 'Das ist mein kompletter aktueller Plan – fehlende als abgesetzt markieren'),
+      missBox) : null),
   [{ label: 'Übernehmen', fn: () => true }]);
   if (!ok) return;
-  let n = 0;
-  for (const m of list.filter((x) => x.sel && x.name)) {
-    await save({ id: S.uid(), type: 'med', name: m.name, dose: m.dose || '', schedule: m.schedule || '', reason: m.reason || '', since: '', note: m.note || '', source: d.id, createdAt: Date.now() });
-    n++;
+  let n = 0, c = 0, x = 0;
+  for (const m of list.filter((y) => y.sel && y.name)) {
+    if (m.old) {
+      const o = m.old;
+      if ((m.dose || '') !== (o.dose || '') || (m.schedule || '') !== (o.schedule || '')) o.history = [...(o.history || []), { date: today(), dose: o.dose, schedule: o.schedule, src: d.title }];
+      Object.assign(o, { name: m.name, dose: m.dose || '', schedule: m.schedule || '', reason: m.reason || o.reason || '', source: d.id });
+      if (o.until) { delete o.until; o.since = today(); }
+      await save(o); c++;
+    } else {
+      await save({ id: S.uid(), type: 'med', name: m.name, dose: m.dose || '', schedule: m.schedule || '', reason: m.reason || '', since: d.date || today(), note: m.note || '', source: d.id, createdAt: Date.now() });
+      n++;
+    }
   }
-  toast(`${n} Medikament(e) übernommen.`);
-  go('meds');
+  for (const y of missing.filter((z) => z.sel)) { y.m.until = d.date && d.date <= today() ? d.date : today(); await save(y.m); x++; }
+  toast([n && `${n} neu`, c && `${c} aktualisiert`, x && `${x} als abgesetzt markiert`].filter(Boolean).join(', ') || 'Nichts geändert.', 4000);
+  medTab = 'aktuell'; go('meds');
 }
 function medData() {
-  return byType('med').map((m) => {
+  return activeMeds().map((m) => {
     const k = findMeds(m.name, kb.meds)[0];
     const asNeeded = /bedarf|b\.\s?b\./i.test(m.schedule || '');
     const sched = asNeeded ? [0, 0, 0, 0] : [...parseSchedule(m.schedule), 0, 0, 0, 0].slice(0, 4);
@@ -1309,7 +1403,7 @@ function kontakteView() {
     h('div', { class: 'card warnbox' }, h('strong', {}, 'Im Notfall: 112'), h('div', { class: 'small' }, 'Ärztlicher Bereitschaftsdienst: 116 117 · Giftnotruf: je nach Bundesland (z. B. Berlin 030 19240)')),
     h('div', { class: 'row wrap' },
       h('button', { class: 'primary', onclick: () => editContact() }, '+ Kontakt'),
-      cs.length ? h('button', { onclick: async () => shareOrDownload(await contactsPDF({ person: personData(), allergies: profile().allergies, bloodType: profile().bloodType, contacts: cs, meds: byType('med').map((m) => `${m.name} ${m.dose || ''} ${m.schedule || ''}`.trim()) }), 'Kontakte_und_Notfallinfos.pdf') }, '📄 Kontaktliste als PDF') : null),
+      cs.length ? h('button', { onclick: async () => shareOrDownload(await contactsPDF({ person: personData(), allergies: profile().allergies, bloodType: profile().bloodType, contacts: cs, meds: activeMeds().map((m) => `${m.name} ${m.dose || ''} ${m.schedule || ''}`.trim()) }), 'Kontakte_und_Notfallinfos.pdf') }, '📄 Kontaktliste als PDF') : null),
     sugg.length ? h('div', { class: 'card' }, h('strong', {}, 'Aus deinen Dokumenten'), h('p', { class: 'small muted' }, 'Diese Ärzte/Praxen stehen in Dokumenten – antippen zum Anlegen:'),
       h('div', { class: 'row wrap' }, sugg.map((n) => h('button', { class: 'small', onclick: () => editContact({ name: n, role: 'Facharzt/Fachärztin' }) }, '+ ' + n)))) : null,
     cs.length ? cs.map((c) => h('div', { class: 'card' },
@@ -1441,7 +1535,7 @@ function anonSummaryText(opt) {
   if (p.allergies) L.push('', 'Allergien / Unverträglichkeiten: ' + anon(p.allergies));
   if (p.surgeries) { L.push('', 'Operationen / Klinikaufenthalte:'); p.surgeries.split('\n').filter(Boolean).forEach((x) => L.push('- ' + anon(x))); }
   if (p.implants) L.push('', 'Implantate: ' + anon(p.implants));
-  const meds = byType('med');
+  const meds = activeMeds();
   if (meds.length) { L.push('', 'Aktuelle Medikamente:'); meds.forEach((m) => L.push(`- ${m.name}${m.dose ? ' ' + m.dose : ''}${m.schedule ? ', ' + m.schedule : ''}${m.reason ? ' (wegen: ' + anon(m.reason) + ')' : ''}`)); }
   if (opt.labs) {
     const hist = new Map();

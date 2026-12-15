@@ -159,3 +159,9 @@ main.slide-l { animation: mg-slide-l .25s ease-out; }
 main.slide-r { animation: mg-slide-r .25s ease-out; }
 @keyframes mg-slide-l { from { transform: translateX(40px); opacity: .4; } to { transform: none; opacity: 1; } }
 @keyframes mg-slide-r { from { transform: translateX(-40px); opacity: .4; } to { transform: none; opacity: 1; } }
+.card.faded { opacity: .75; }
+.timeline .tl-row { display: grid; grid-template-columns: minmax(90px, 35%) 1fr; gap: 8px; align-items: center; margin: 6px 0; }
+.tl-track { position: relative; height: 14px; background: var(--bg); border-radius: 7px; }
+.tl-bar { position: absolute; top: 0; bottom: 0; background: var(--pri); border-radius: 7px; }
+.tl-bar.off { background: var(--mut); }
+.chip.ok, .chip.unv { white-space: normal; margin-left: 0; display: inline; }

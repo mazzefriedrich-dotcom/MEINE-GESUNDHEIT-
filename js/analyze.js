@@ -272,8 +272,16 @@ export function parseMedPlan(text, meds) {
   const out = [];
   const seen = new Set();
   for (const line of String(text || '').split(/\r?\n/)) {
-    const m = findMeds(line, meds)[0];
-    if (!m || seen.has(m.n)) continue;
+    let m = findMeds(line, meds)[0];
+    if (!m) {
+      // Unbekannter Name (nicht im eingebauten Wissen): „Name … 10 mg“ trotzdem vorschlagen, als unbekannt markiert
+      const u = /^\s*(?:\d+[.)]?\s+)?([A-ZÄÖÜ][A-Za-zÄÖÜäöüß-]{3,}(?:[ -][A-Za-zÄÖÜäöüß-]{2,}){0,2}?)\s+(?:[\w-]+\s+){0,2}?\d+(?:[.,]\d+)?\s*(?:mg|µg|ug|mcg|ml|IE|I\.E\.|Hub|Hübe)(?![a-z])/.exec(line);
+      if (!u || /^(Datum|Seite|Gewicht|Größe|Kreatinin|Telefon|Tel|Fax|Stand|Gesamt|Dosis|Hinweis)/i.test(u[1])) continue;
+      const nm = u[1].trim();
+      const pre = meds.find((k) => k.n.length >= 5 && nm.toLowerCase().startsWith(k.n.toLowerCase())); // z. B. Metoprololsuccinat → Metoprolol
+      m = pre ? { ...pre, hit: nm, pos: u.index + u[0].indexOf(u[1]) } : { n: nm, hit: nm, pos: u.index + u[0].indexOf(u[1]), f: '', unknown: true };
+    }
+    if (seen.has(m.n)) continue;
     seen.add(m.n);
     const str = /(\d+(?:[.,]\d+)?)\s*(mg|µg|ug|mcg|g|ml|IE|I\.E\.|%|Hub|Hübe)(?![a-z])/i.exec(line);
     const after = str ? line.slice(str.index + str[0].length) : line.slice(m.pos + (m.hit || '').length);
@@ -286,7 +294,7 @@ export function parseMedPlan(text, meds) {
     else if (compact) sched = [...compact[1]].join('-');
     else if (/bei Bedarf|b\.\s?B\./i.test(line)) sched = 'bei Bedarf';
     const reason = (/(?:Grund|wegen|gegen|für)\s*:?\s*([A-Za-zÄÖÜäöüß \-]{3,40})\s*$/i.exec(line) || [])[1] || m.f || '';
-    out.push({ name: m.hit && m.hit.length > 3 ? m.hit : m.n, kbName: m.n, dose: str ? str[0].replace(/\s+/, ' ') : '', schedule: sched, reason: reason.trim(), line: line.trim() });
+    out.push({ name: m.hit && m.hit.length > 3 ? m.hit : m.n, kbName: m.unknown ? '' : m.n, unknown: !!m.unknown, dose: str ? str[0].replace(/\s+/, ' ') : '', schedule: sched, reason: reason.trim(), line: line.trim() });
   }
   return out;
 }
