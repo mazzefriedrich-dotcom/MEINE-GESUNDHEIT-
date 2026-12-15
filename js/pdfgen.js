@@ -295,3 +295,93 @@ export async function passwordQrPDF({ qrPng, password, showPlain }) {
   w.footer('Meine Gesundheit · Passwort-Karte · vertraulich');
   return w.blob();
 }
+
+// Notfall-Infokarte: eine Seite für Ersthelfer/Arzt + Karte zum Ausschneiden und Falten (Scheckkartengröße)
+// z: { p, allergies, diagnoses[], meds[{name,dose,schedule,crit}], implants, emergency, livingWill, poa, organDonation, doctor }
+export async function emergencyCardPDF(z) {
+  await ready();
+  const stand = new Date().toLocaleDateString('de-DE');
+  const w = new Writer('Notfall-Information');
+  const d = w.doc;
+  d.setFillColor(180, 35, 24); d.rect(0, 0, w.W, 26, 'F');
+  d.setTextColor(255); d.setFont('helvetica', 'bold'); d.setFontSize(20); d.text('NOTFALL-INFORMATION', w.M, 13);
+  d.setFont('helvetica', 'normal'); d.setFontSize(10); d.text(clean(`Stand ${stand} – selbst zusammengestellt, ohne Gewähr`), w.M, 20.5);
+  d.setTextColor(20); w.y = 34;
+  w.kv('Name:', z.p.name); w.kv('Geburtsdatum:', de(z.p.birthDate)); w.kv('Blutgruppe:', z.p.bloodType || 'unbekannt');
+  w.kv('Notfallkontakt:', z.emergency); w.kv('Hausarzt:', z.doctor);
+  w.h2('Allergien / Unverträglichkeiten');
+  w.p(z.allergies || 'keine bekannt', { bold: true, color: z.allergies ? [170, 30, 30] : undefined });
+  if (z.diagnoses.length) { w.h2('Wichtige Diagnosen'); w.p(z.diagnoses.join(' · ')); }
+  w.h2('Aktuelle Medikamente');
+  if (z.meds.length) w.table(['Medikament', 'Stärke', 'Einnahme', 'Hinweis'], z.meds.map((m) => ({ cells: [m.name, m.dose || '', m.schedule || '', m.crit || ''], fill: m.crit ? [253, 236, 234] : null })), [0.36, 0.18, 0.2, 0.26]);
+  else w.p('keine');
+  if (z.implants) { w.h2('Implantate / Schrittmacher / Stents'); w.p(z.implants, { bold: true }); }
+  if (z.livingWill || z.poa || z.organDonation) { w.h2('Patientenverfügung, Vollmacht, Organspende'); w.kv('Patientenverfügung:', z.livingWill); w.kv('Vorsorgevollmacht:', z.poa); w.kv('Organspende:', z.organDonation); }
+  // Karte zum Ausschneiden: links Vorderseite, rechts Rückseite, in der Mitte falten
+  const CW = 85.6, CH = 54, X = (w.W - 2 * CW) / 2;
+  if (w.y > 280 - CH - 14) { d.addPage(); w.y = 18; }
+  const Y = 280 - CH - 4;
+  d.setFont('helvetica', 'normal'); d.setFontSize(8); d.setTextColor(110);
+  d.text(clean('Ausschneiden, in der Mitte falten, in die Geldbörse stecken. Bei Änderungen neu drucken.'), X, Y - 3);
+  d.setLineDashPattern([1.5, 1.2], 0); d.setDrawColor(120); d.setLineWidth(0.25);
+  d.rect(X, Y, 2 * CW, CH); d.line(X + CW, Y, X + CW, Y + CH);
+  d.setLineDashPattern([], 0);
+  const box = (x0, lines) => {
+    let y = Y + 5;
+    for (const [t, o = {}] of lines) {
+      if (!t) continue;
+      d.setFont('helvetica', o.bold ? 'bold' : 'normal'); d.setFontSize(o.size || 7.2);
+      d.setTextColor(...(o.color || [20, 20, 20]));
+      for (const l of d.splitTextToSize(clean(t), CW - 6)) { if (y > Y + CH - 2.5) return; d.text(l, x0 + 3, y); y += (o.size || 7.2) * 0.42; }
+      y += 0.6;
+    }
+  };
+  const red = [170, 30, 30];
+  box(X, [
+    ['NOTFALL-INFO', { bold: true, size: 10, color: red }],
+    [z.p.name, { bold: true, size: 8.5 }],
+    [`geb. ${de(z.p.birthDate)}${z.p.bloodType ? ' · Blutgruppe ' + z.p.bloodType : ''}`],
+    [`Allergien: ${z.allergies || 'keine bekannt'}`, { bold: !!z.allergies, color: z.allergies ? red : undefined }],
+    [z.emergency ? `Notfallkontakt: ${z.emergency}` : ''],
+    [z.doctor ? `Hausarzt: ${z.doctor}` : ''],
+  ]);
+  const crit = z.meds.filter((m) => m.crit);
+  box(X + CW, [
+    [crit.length ? `ACHTUNG: ${crit.map((m) => `${m.name} (${m.crit})`).join(', ')}` : '', { bold: true, color: red }],
+    [z.implants ? `Implantate: ${z.implants}` : '', { bold: true }],
+    [z.diagnoses.length ? `Diagnosen: ${z.diagnoses.join(', ')}` : ''],
+    [z.meds.length ? `Medikamente: ${z.meds.filter((m) => !m.crit).map((m) => m.name + (m.dose ? ' ' + m.dose : '')).join(', ')}` : ''],
+    [z.livingWill ? `Patientenverfügung: ${z.livingWill}` : ''],
+    [`Stand ${stand}`, { size: 6.5, color: [110, 110, 110] }],
+  ]);
+  w.footer(`Notfall-Information · Stand ${stand} · bei Änderung der Medikamente neu drucken`);
+  return w.blob();
+}
+
+// Notfall-Papierseite: Was tun, wenn Tablet weg/kaputt, Passwort vergessen, neues Gerät. Enthält KEINE Geheimnisse – nur Linien zum Ausfüllen.
+export async function rescuePagePDF({ stickName, lastBackup }) {
+  await ready();
+  const w = new Writer('Notfall-Anleitung');
+  w.h1('Meine Gesundheit – Notfall-Anleitung', 'Zum Ausdrucken und Abheften. Enthält kein Passwort.');
+  w.h2('Wo liegt was? (von Hand ausfüllen)');
+  w.lines(1, 'Passwort-Karte (Ort 1):');
+  w.lines(1, 'Passwort-Karte (Ort 2, z. B. bei einer Vertrauensperson):');
+  w.lines(1, `USB-Stick mit den Sicherungen${stickName ? ' (in der App: „' + stickName + '“)' : ''}:`);
+  w.lines(1, 'Zweiter Stick / weitere Sicherung:');
+  w.lines(1, 'Ansprechperson bei Fragen (Name, Telefon):');
+  if (lastBackup) w.p(`Letzte Sicherung laut App beim Ausdruck: ${new Date(lastBackup).toLocaleDateString('de-DE')}`, { size: 9.5, color: [90, 90, 90] });
+  w.h2('Tablet kaputt, verloren oder neu');
+  ['App „Meine Gesundheit“ auf dem neuen Tablet installieren (Ansprechperson fragen).',
+    'App öffnen, ein NEUES Passwort festlegen (darf auch das alte sein).',
+    'USB-Stick anstecken → Mehr → Sicherung & Austausch → „Datei öffnen“ → auf dem Stick die neueste Datei „MeineGesundheit-Auto-…“ wählen.',
+    'Das Passwort der SICHERUNG eingeben (das alte Passwort von der Passwort-Karte) → „Ersetzen“.',
+    'Fingerabdruck danach neu einrichten (Mehr → Sicherheit & Einstellungen → Entsperren ohne langes Tippen).'].forEach((t, i) => w.bullet(`${i + 1}. ${t}`));
+  w.h2('Passwort vergessen');
+  w.p('Passwort-Karte holen und den QR-Code scannen oder das Passwort abtippen. Ohne Passwort kann NIEMAND die Daten öffnen – auch nicht der Entwickler. Darum die Karte an zwei Orten aufbewahren.');
+  w.h2('Fingerabdruck geht nicht mehr');
+  w.p('Das ist normal, wenn ein neuer Finger im Tablet gespeichert wurde. Mit dem Passwort öffnen und den Fingerabdruck in der App neu einrichten.');
+  w.h2('Stick verloren');
+  w.p('Die Sicherungen sind verschlüsselt – ohne Passwort kann ein Finder sie nicht lesen. Neuen Stick kaufen, in der App koppeln und sofort eine Sicherung machen.');
+  w.footer('Meine Gesundheit · Notfall-Anleitung · keine Gesundheitsdaten, kein Passwort');
+  return w.blob();
+}

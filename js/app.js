@@ -5,8 +5,9 @@ import { anonymize, deanonymize, DETECTORS, countPlaceholders } from './anon.js'
 import { buildICS } from './ics.js';
 import * as Stick from './stick.js';
 import { VERIFIED } from './verified.js';
+import { ABOUT } from './about.js';
 import { ocrImage, prepareImage, pdfToText, fhirToDocs, renderPdfPages, stopOcr, decodeDataMatrix, parseBMP, bmpToText } from './importers.js';
-import { laufzettelPDF, reportPDF, medPlanPDF, pharmacyPDF, contactsPDF, labTrendPDF, summaryPDF, passwordQrPDF } from './pdfgen.js';
+import { laufzettelPDF, reportPDF, medPlanPDF, pharmacyPDF, contactsPDF, labTrendPDF, summaryPDF, passwordQrPDF, emergencyCardPDF, rescuePagePDF } from './pdfgen.js';
 
 // ---------------- Hilfsfunktionen ----------------
 const $ = (s, r = document) => r.querySelector(s);
@@ -204,7 +205,8 @@ async function lockScreen() {
     ? 'Lege ein starkes Passwort fest. Damit werden alle Daten auf diesem Gerät verschlüsselt. Tipp: 5–6 zufällige Wörter. Auf Papier aufschreiben und an zwei getrennten Orten aufbewahren. Ohne das Passwort sind die Daten nicht wiederherstellbar.'
     : 'Deine Daten sind verschlüsselt. Bitte entsperren.'),
   user, pw, pw2, btn, msg, quick,
-  h('p', { class: 'tiny muted' }, '100 % offline · AES-256-Verschlüsselung · keine Cloud, kein Tracking'));
+  h('p', { class: 'tiny muted' }, '100 % offline · AES-256-Verschlüsselung · keine Cloud, kein Tracking'),
+  h('button', { type: 'button', class: 'linkbtn tiny', onclick: () => modal('🍀 Über diese App', aboutPublic(), [{ label: 'Schließen', fn: () => true }]) }, 'Über diese App'));
   if (sessionStorage.getItem('wiped')) { sessionStorage.removeItem('wiped'); msg.textContent = 'Nach zu vielen Fehlversuchen wurden alle Daten gelöscht.'; }
   app.append(form);
   setTimeout(() => pw.focus(), 100);
@@ -272,7 +274,7 @@ function render() {
   main.append(fn(viewArg));
   app.append(header, main, nav);
 }
-const MEHR = ['notizblock', 'kontakte', 'epa', 'profil', 'meds', 'tagebuch', 'wissen', 'sicherung', 'einstellungen', 'recherche', 'info'];
+const MEHR = ['notizblock', 'kontakte', 'epa', 'profil', 'meds', 'tagebuch', 'wissen', 'sicherung', 'einstellungen', 'recherche', 'info', 'about'];
 
 // ---------------- Dokumente ----------------
 let docFilter = { q: '', cat: '', folder: '', star: false };
@@ -1178,6 +1180,41 @@ async function summaryDialog() {
   if (ok) shareOrDownload(await makeSummary(o), `Gesundheits-Zusammenfassung_${today()}.pdf`);
 }
 
+// ---------------- Notfall-Infokarte ----------------
+const medStamp = () => activeMeds().map((m) => [m.name, m.dose, m.schedule].join('/')).sort().join('|');
+function emergencyOutdated() {
+  const st = settings();
+  if (!st.notfallStand) return '';
+  const age = (Date.now() - new Date(st.notfallStand).getTime()) / 86400000;
+  if (st.notfallMeds !== medStamp()) return 'Medikamente haben sich seit dem letzten Druck geändert – bitte neu drucken.';
+  if (age > 180) return 'Letzter Druck ist über ein halbes Jahr alt – bitte prüfen und neu drucken.';
+  return '';
+}
+async function emergencyCard() {
+  const p = profile();
+  const crit = (m) => {
+    const k = kbMed(m);
+    if (!k) return '';
+    if ((k.g || []).includes('antikoagulans')) return 'Blutverdünner';
+    if ((k.g || []).includes('thrombozytenhemmer')) return 'Blutverdünner (Plättchenhemmer)';
+    if (k.n === 'Insulin') return 'Insulin';
+    return '';
+  };
+  const gp = byType('contact').find((c) => /^Hausarzt/.test(c.role));
+  const em = byType('contact').find((c) => c.role === 'Notfallkontakt');
+  const blob = await emergencyCardPDF({
+    p: { name: [p.firstName, p.lastName].filter(Boolean).join(' '), birthDate: p.birthDate, bloodType: p.bloodType },
+    allergies: p.allergies || '', diagnoses: (p.diagnoses || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 8),
+    meds: activeMeds().map((m) => ({ name: m.name, dose: m.dose, schedule: m.schedule, crit: crit(m) })).sort((a, b) => (b.crit ? 1 : 0) - (a.crit ? 1 : 0)),
+    implants: p.implants || '', livingWill: p.livingWill || '', poa: p.poa || '', organDonation: p.organDonation || '',
+    emergency: p.emergency || (em ? [em.name, em.phone].filter(Boolean).join(', ') : ''),
+    doctor: p.gp || (gp ? [gp.name, gp.phone].filter(Boolean).join(', ') : ''),
+  });
+  const st = settings(); st.notfallStand = today(); st.notfallMeds = medStamp(); await save(st);
+  await shareOrDownload(blob, `Notfall-Information_${today()}.pdf`);
+  render();
+}
+
 // ---------------- Laborverlauf ----------------
 function labTrendData() {
   const docs = byType('doc').filter((d) => d.date);
@@ -1209,6 +1246,8 @@ function mehrView() {
   const tile = (v, icon, title, sub) => h('button', { class: 'card tile', onclick: () => go(v) }, h('span', { class: 'ti' }, icon), h('div', {}, h('strong', {}, title), h('div', { class: 'small muted' }, sub)));
   return h('section', {},
     h('button', { class: 'card tile highlight', onclick: summaryDialog }, h('span', { class: 'ti' }, '🩺'), h('div', {}, h('strong', {}, 'Gesundheits-Zusammenfassung drucken'), h('div', { class: 'small muted' }, 'Für Krankenhaus, Notaufnahme oder neue Ärzte – immer aktuell'))),
+    h('button', { class: 'card tile', onclick: emergencyCard }, h('span', { class: 'ti' }, '🆘'), h('div', {}, h('strong', {}, 'Notfall-Infokarte drucken'), h('div', { class: 'small muted' }, settings().notfallStand ? `Zuletzt gedruckt am ${de(settings().notfallStand)}` : '1 Seite für Ersthelfer + Karte für die Geldbörse'), emergencyOutdated() ? h('div', { class: 'small warn' }, '⚠ ' + emergencyOutdated()) : null)),
+    h('button', { class: 'card tile', onclick: async () => shareOrDownload(await rescuePagePDF({ stickName: (await Stick.configured()) ? await Stick.name() : '', lastBackup: settings().lastBackup }), 'Notfall-Anleitung.pdf') }, h('span', { class: 'ti' }, '📄'), h('div', {}, h('strong', {}, 'Notfall-Anleitung drucken'), h('div', { class: 'small muted' }, 'Was tun bei neuem Tablet, vergessenem Passwort, verlorenem Stick'))),
     tile('profil', '👤', 'Profil & Vorerkrankungen', 'Für Laufzettel und Anonymisierung'),
     tile('notizblock', '📝', 'Notizblock', `${byType('memo').length} Notizen · schreiben, Zettel fotografieren, diktieren`),
     tile('kontakte', '📇', 'Wichtige Kontakte', `${byType('contact').length} Einträge · Hausarzt, Kliniken, Kasse, Notfall`),
@@ -1220,7 +1259,8 @@ function mehrView() {
     tile('epa', '🏥', 'Daten aus der ePA übernehmen', 'Schritt-für-Schritt-Anleitung'),
     tile('sicherung', '💾', 'Sicherung & Austausch', 'Verschlüsselt exportieren / importieren'),
     tile('einstellungen', '⚙️', 'Sicherheit & Einstellungen', 'Auto-Sperre, Passwort, Löschen'),
-    tile('info', 'ℹ️', 'Datenschutz & Hilfe', 'Wie die App deine Daten schützt'));
+    tile('info', 'ℹ️', 'Datenschutz & Hilfe', 'Wie die App deine Daten schützt'),
+    tile('about', '🍀', 'Über diese App', 'Wer sie gemacht hat · Ansprechpartner bei Fragen und Fehlern'));
 }
 const back = () => h('button', { class: 'link', onclick: () => go('mehr') }, '← Mehr');
 
@@ -2060,7 +2100,28 @@ function infoView() {
     h('p', { class: 'small muted' }, 'Version ' + KB_VERSION));
 }
 
-const VIEWS = { notizblock: notizblockView, labor: laborView, kontakte: kontakteView, epa: epaView, docs: docsView, doc: docView, laufzettel: laufzettelView, termine: termineView, mehr: mehrView, profil: profilView, meds: medsView, tagebuch: tagebuchView, wissen: wissenView, recherche: rechercheView, sicherung: sicherungView, einstellungen: einstellungenView, info: infoView };
+// ---------------- Über diese App ----------------
+function aboutPublic() {
+  return h('div', {},
+    h('p', {}, '„Meine Gesundheit“ ist eine private, kostenlose App ohne Internetverbindung. Sie wurde für die Familie gebaut und wird von dieser Person betreut:'),
+    ABOUT.name || ABOUT.email ? h('p', {}, h('strong', {}, ABOUT.name || ''), ABOUT.email ? h('div', {}, h('a', { href: 'mailto:' + ABOUT.email }, ABOUT.email)) : null)
+      : h('p', { class: 'small muted' }, '(Name und E-Mail sind noch nicht eingetragen.)'),
+    h('p', { class: 'small muted' }, 'Bitte bei Fragen, Fehlern oder einer vermuteten Sicherheitslücke dort melden. Gesundheitsdaten nie per E-Mail schicken.'));
+}
+function aboutView() {
+  const st = settings();
+  const x = { addr: st.aboutAddress || '', phone: st.aboutPhone || '' };
+  return h('section', {}, back(), h('h2', {}, '🍀 Über diese App'),
+    h('div', { class: 'card' }, aboutPublic()),
+    h('div', { class: 'card' }, h('strong', {}, 'Anschrift und Telefon des Ansprechpartners'),
+      h('p', { class: 'small muted' }, 'Nur hier im geschützten Bereich sichtbar und verschlüsselt gespeichert.'),
+      h('label', { class: 'field' }, h('span', {}, 'Anschrift'), h('textarea', { rows: 3, oninput: (e) => { x.addr = e.target.value; } }, x.addr)),
+      h('label', { class: 'field' }, h('span', {}, 'Telefon'), h('input', { type: 'tel', value: x.phone, oninput: (e) => { x.phone = e.target.value; } })),
+      h('button', { class: 'primary', onclick: async () => { const s2 = settings(); s2.aboutAddress = x.addr.trim(); s2.aboutPhone = x.phone.trim(); await save(s2); toast('Gespeichert.'); } }, 'Speichern')),
+    h('p', { class: 'small muted' }, 'Version ' + KB_VERSION));
+}
+
+const VIEWS = { about: aboutView, notizblock: notizblockView, labor: laborView, kontakte: kontakteView, epa: epaView, docs: docsView, doc: docView, laufzettel: laufzettelView, termine: termineView, mehr: mehrView, profil: profilView, meds: medsView, tagebuch: tagebuchView, wissen: wissenView, recherche: rechercheView, sicherung: sicherungView, einstellungen: einstellungenView, info: infoView };
 
 // ---------------- Start ----------------
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
