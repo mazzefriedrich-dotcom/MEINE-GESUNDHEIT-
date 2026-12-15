@@ -45,3 +45,11 @@ test('Prüfergebnisse Wechselwirkungen: alle Schlüssel vorhanden, Korrekturen w
   assert.ok(!keys.has('cannabis|benzodiazepin') && !keys.has('glp1|pille'));
   assert.equal(A.interactionsFor([med('Metoclopramid'), med('Haloperidol')]).filter((x) => /QT/.test(x.msg)).length, 0);
 });
+
+test('Geprüfte Medikamente: jeder Schlüssel gehört zu einem eingebauten Medikament', async () => {
+  const { VERIFIED } = await appModul('verified.js');
+  const namen = new Set(K.MEDS.map((m) => m.n));
+  assert.deepEqual(Object.keys(VERIFIED.med).filter((n) => !namen.has(n)), []);
+  assert.ok(Object.keys(VERIFIED.med).length >= 150);
+  assert.ok(K.MEDS.find((m) => m.n === 'Fexofenadin').tip);
+});
