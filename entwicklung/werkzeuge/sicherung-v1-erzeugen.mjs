@@ -24,7 +24,7 @@ await page.evaluate(async (png) => {
     { id: 'profile', type: 'profile', firstName: 'Erika', lastName: 'Mustermann', birthDate: '1950-01-01', allergies: 'ERFUNDEN: Penicillin', bloodType: 'A+', diagnoses: 'ERFUNDEN: Bluthochdruck', emergency: 'ERFUNDEN: Max 0000 1', createdAt: t },
     { id: 'settings', type: 'settings', autolock: 5, lockOnHide: true, neutralIcs: true, folders: ['Kardiologie'], lastBackup: t },
     { id: 'v1doc01', type: 'doc', title: '03.11.2026 – Praxis Dr. Beispiel – Arztbrief', date: '2026-11-03', category: 'Arztbrief', doctor: 'Dr. med. Max Beispiel', folder: 'Kardiologie',
-      text: 'ERFUNDEN: Kalium 5,6 mmol/l 3,5 - 5,1 H. Ferritin 250 ng/ml. Kontrolle in 4 Wochen.', notes: [{ t, text: 'Notiz alt' }], blobs: [{ id: blob, name: 'seite1.png' }], anonMap: {}, paperPlace: 'Ordner blau', createdAt: t },
+      text: 'ERFUNDEN: Kalium 5,6 mmol/l 3,5 - 5,1 H. Ferritin 250 ng/ml. Kontrolle in 4 Wochen.', notes: [{ t, text: 'Notiz alt' }], blobs: [{ id: blob, mime: 'image/png', name: 'seite1.png' }], anonMap: {}, storage: 'Ordner blau', createdAt: t },
     { id: 'v1doc02', type: 'doc', title: '01.11.2026 – Labor Musterstadt – Laborbefund', date: '2026-11-01', category: 'Labor', doctor: 'Labor Musterstadt', text: 'ERFUNDEN: HbA1c 7,4 % 4,0 - 6,0 H', notes: [], blobs: [], anonMap: {}, createdAt: t },
     { id: 'v1med01', type: 'med', name: 'Metoprolol', dose: '47,5 mg', schedule: '1-0-0', reason: 'Blutdruck', since: '2025-01-01', note: '', createdAt: t },
     { id: 'v1med02', type: 'med', name: 'Ramipril', dose: '5 mg', schedule: '1-0-0', reason: 'Blutdruck', since: '', note: '', createdAt: t },

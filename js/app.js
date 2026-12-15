@@ -241,7 +241,7 @@ function render() {
 const MEHR = ['kontakte', 'epa', 'profil', 'meds', 'tagebuch', 'wissen', 'sicherung', 'einstellungen', 'recherche', 'info'];
 
 // ---------------- Dokumente ----------------
-let docFilter = { q: '', cat: '', folder: '' };
+let docFilter = { q: '', cat: '', folder: '', star: false };
 const TRESOR = 'Tresor';
 const allFolders = () => [...new Set([TRESOR, ...(settings().folders || []), ...byType('doc').map((d) => d.folder).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'de'));
 async function askFolderName() {
@@ -251,24 +251,72 @@ async function askFolderName() {
   const st = settings(); st.folders = [...new Set([...(st.folders || []), v])]; await save(st);
   return v;
 }
+let docNavIds = []; // Reihenfolge der zuletzt gezeigten Liste – zum Weiterblättern im Dokument
+let docSelect = null; // Set der markierten Dokumente im Auswahlmodus
+const snippet = (t, n = 140) => (t || '').replace(/\s+/g, ' ').trim().slice(0, n);
+// Mini-Vorschau: erstes Bild des Dokuments, erst beim Sichtbarwerden entschlüsselt
+const thumbObserver = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    thumbObserver.unobserve(e.target);
+    const id = e.target.dataset.blob;
+    S.getBlob(id).then(async (x) => {
+      if (!x) return;
+      const bmp = await createImageBitmap(new Blob([x.bytes], { type: x.mime }), { resizeWidth: 96, resizeQuality: 'low' });
+      const c = h('canvas', { width: bmp.width, height: bmp.height }); c.getContext('2d').drawImage(bmp, 0, 0);
+      e.target.replaceChildren(c);
+    }).catch(() => {});
+  }
+}, { rootMargin: '200px' }) : null;
+function docThumb(d) {
+  const img = (d.blobs || []).find((b) => (b.mime || '').startsWith('image/'));
+  if (img && thumbObserver) { const el = h('div', { class: 'dthumb', 'data-blob': img.id }, '🖼'); setTimeout(() => thumbObserver.observe(el), 0); return el; }
+  return h('div', { class: 'dthumb' }, (d.blobs || []).some((b) => (b.mime || '').includes('pdf')) ? '📄' : d.category === 'Notiz' ? '✍️' : '📃');
+}
 function docsView() {
   const docs = byType('doc').sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.createdAt - a.createdAt);
   const list = h('div', { class: 'list' });
+  const bulk = h('div', { class: 'bulkbar' });
+  const drawBulk = () => {
+    bulk.innerHTML = '';
+    if (!docSelect) return;
+    const sel = docs.filter((d) => docSelect.has(d.id));
+    bulk.append(h('strong', {}, `${sel.length} markiert`),
+      h('button', { class: 'small', disabled: !sel.length, onclick: async () => {
+        let f = await modal('In Ordner verschieben', h('select', { id: 'mvsel' }, h('option', { value: '' }, '– kein Ordner –'), allFolders().map((x) => h('option', { value: x }, x)), h('option', { value: '_new' }, '+ Neuer Ordner …')), [{ label: 'Verschieben', fn: () => $('#mvsel').value || '_none' }]);
+        if (!f) return; if (f === '_new') { f = await askFolderName(); if (!f) return; } if (f === '_none') f = '';
+        for (const d of sel) { d.folder = f; await save(d); }
+        docSelect = null; toast(`${sel.length} Dokument(e) verschoben.`); render();
+      } }, '🗂 Verschieben'),
+      h('button', { class: 'small', disabled: !sel.length, onclick: () => shareSealed(sel) }, '🔐 Teilen'),
+      h('button', { class: 'small danger', disabled: !sel.length, onclick: async () => {
+        if (!(await confirmBox(`${sel.length} Dokument(e) löschen?`, 'Die markierten Dokumente und alle ihre Seiten werden endgültig gelöscht.', 'Löschen'))) return;
+        for (const d of sel) await remove(d);
+        docSelect = null; render();
+      } }, '🗑 Löschen'),
+      h('button', { class: 'small ghost', onclick: () => { docSelect = null; render(); } }, 'Fertig'));
+  };
   const draw = () => {
     list.innerHTML = '';
     const q = docFilter.q.toLowerCase();
-    const shown = docs.filter((d) => (!docFilter.cat || d.category === docFilter.cat) && (!docFilter.folder || (docFilter.folder === '_none' ? !d.folder : d.folder === docFilter.folder)) && (!q || `${d.title} ${d.doctor} ${d.text} ${(d.tags || []).join(' ')}`.toLowerCase().includes(q)));
+    const shown = docs.filter((d) => (!docFilter.cat || d.category === docFilter.cat) && (!docFilter.star || d.starred) && (!docFilter.folder || (docFilter.folder === '_none' ? !d.folder : d.folder === docFilter.folder)) && (!q || `${d.title} ${d.doctor} ${d.text} ${(d.tags || []).join(' ')}`.toLowerCase().includes(q)));
+    docNavIds = shown.map((d) => d.id);
     if (!shown.length) list.append(h('div', { class: 'empty' }, docs.length ? 'Nichts gefunden.' : 'Noch keine Dokumente. Scanne einen Befund oder importiere eine Datei.'));
     for (const d of shown) {
       const a = d._ab ?? (d._ab = analyze(d.text || '', kb).abnormal.length);
-      list.append(h('button', { class: 'card doc', onclick: () => go('doc', d.id) },
-        h('div', { class: 'row between' }, h('strong', {}, d.title || 'Ohne Titel'), h('span', { class: 'chip' }, d.category || '')),
-        h('div', { class: 'muted small' }, [d.folder && '🗂 ' + d.folder, d.storage && 'Original: ' + d.storage, d.needsReview && '🔍 noch prüfen'].filter(Boolean).join(' · ') || ' '),
-        ocrJobs.has(d.id) ? h('div', { class: 'small warn' }, 'Texterkennung läuft …') : null,
-        a ? h('div', { class: 'small hi' }, `${a} auffällige${a > 1 ? '' : 'r'} Wert${a > 1 ? 'e' : ''}`) : null));
+      const open = () => { if (docSelect) { docSelect.has(d.id) ? docSelect.delete(d.id) : docSelect.add(d.id); draw(); drawBulk(); } else go('doc', d.id); };
+      list.append(h('div', { class: 'card doc drow' + (docSelect?.has(d.id) ? ' selected' : ''), role: 'button', tabindex: '0', onclick: open, onkeydown: (e) => { if (e.key === 'Enter') open(); } },
+        docSelect ? h('input', { type: 'checkbox', checked: docSelect.has(d.id), 'aria-label': 'markieren', onclick: (e) => { e.stopPropagation(); open(); } }) : docThumb(d),
+        h('div', { class: 'dmain' },
+          h('div', { class: 'row between' }, h('strong', {}, d.title || 'Ohne Titel'), h('span', { class: 'chip' }, d.category || '')),
+          h('div', { class: 'small muted' }, [de(d.date), d.doctor, d.folder && '🗂 ' + d.folder, d.storage && 'Original: ' + d.storage, d.needsReview && '🔍 noch prüfen'].filter(Boolean).join(' · ')),
+          d.text ? h('div', { class: 'small snip' }, snippet(d.text)) : null,
+          ocrJobs.has(d.id) ? h('div', { class: 'small warn' }, 'Texterkennung läuft …') : null,
+          a ? h('div', { class: 'small hi' }, `${a} auffällige${a > 1 ? '' : 'r'} Wert${a > 1 ? 'e' : ''}`) : null),
+        h('button', { class: 'star' + (d.starred ? ' on' : ''), title: d.starred ? 'Markierung entfernen' : 'Markieren (wichtig)', 'aria-label': 'wichtig markieren', onclick: async (e) => { e.stopPropagation(); d.starred = !d.starred; await save(d); draw(); } }, d.starred ? '★' : '☆')));
     }
   };
-  draw();
+  draw(); drawBulk();
   const lb = settings().lastBackup;
   const due = byType('doc').length && (!lb || Date.now() - lb > 14 * 86400000);
   return h('section', {},
@@ -283,6 +331,10 @@ function docsView() {
     h('div', { class: 'row' },
       h('input', { type: 'search', placeholder: 'Suchen …', value: docFilter.q, oninput: (e) => { docFilter.q = e.target.value; draw(); } }),
       h('select', { onchange: (e) => { docFilter.cat = e.target.value; draw(); } }, h('option', { value: '' }, 'Alle Arten'), CATS.map((c) => h('option', { value: c, selected: docFilter.cat === c }, c)))),
+    h('div', { class: 'row wrap' },
+      h('button', { class: 'small' + (docFilter.star ? ' primary' : ''), onclick: () => { docFilter.star = !docFilter.star; draw(); render(); } }, '★ Nur wichtige'),
+      h('button', { class: 'small' + (docSelect ? ' primary' : ''), onclick: () => { docSelect = docSelect ? null : new Set(); render(); } }, docSelect ? '☑ Auswahl beenden' : '☑ Mehrere auswählen')),
+    bulk,
     h('div', { class: 'row wrap folders' },
       [['', 'Alle Ordner'], ...allFolders().map((f) => [f, `🗂 ${f} (${docs.filter((d) => d.folder === f).length})`]), ['_none', 'Ohne Ordner']].map(([v, l]) => h('button', { class: 'small' + (docFilter.folder === v ? ' primary' : ''), onclick: () => { docFilter.folder = v; render(); } }, l)),
       h('button', { class: 'small ghost', onclick: async () => { if (await askFolderName()) render(); } }, '+ Ordner')),
@@ -436,7 +488,7 @@ function docView(id) {
     await save(d);
   };
   const head = h('div', { class: 'card' },
-    h('button', { class: 'link', onclick: () => go('docs') }, '← Alle Dokumente'),
+    docNavBar(d),
     field('Titel', h('input', { value: d.title, onchange: upd('title') })),
     h('div', { class: 'grid3' },
       field('Datum', h('input', { type: 'date', value: d.date, onchange: upd('date') })),
@@ -456,7 +508,45 @@ function docView(id) {
     h('button', { onclick: () => addPages(d) }, '📷 Seiten hinzufügen'),
     h('button', { onclick: () => shareSealed([d]) }, '🔐 Verschlüsselt exportieren'),
     h('button', { class: 'danger', onclick: async () => { if (await confirmBox('Dokument löschen?', 'Das Dokument und alle Seiten werden endgültig gelöscht.', 'Löschen')) { await remove(d); go('docs'); } } }, '🗑 Löschen'));
-  return h('section', {}, head, contactSuggestion(d), tabbar, body, actions);
+  const sec = h('section', {}, head, contactSuggestion(d), tabbar, body, actions);
+  addSwipe(sec, (dir) => { const t = docNeighbor(d.id, dir); if (t) openNeighbor(t, dir); });
+  return sec;
+}
+// Blättern zwischen Dokumenten: Pfeile oben oder nach links/rechts wischen (Reihenfolge wie in der Liste)
+function docNeighbor(id, dir) {
+  if (!docNavIds.includes(id)) docNavIds = byType('doc').sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.createdAt - a.createdAt).map((x) => x.id);
+  const i = docNavIds.indexOf(id);
+  return docNavIds[i + dir] && getItem(docNavIds[i + dir]) ? docNavIds[i + dir] : null;
+}
+function openNeighbor(id, dir) {
+  if (docTab === 'pruefen' && !getItem(id)?.needsReview) docTab = 'erklaerung';
+  go('doc', id);
+  const m = $('main'); if (m) { m.classList.add(dir > 0 ? 'slide-l' : 'slide-r'); setTimeout(() => m.classList.remove('slide-l', 'slide-r'), 300); }
+}
+function docNavBar(d) {
+  const prev = docNeighbor(d.id, -1), next = docNeighbor(d.id, 1);
+  const i = docNavIds.indexOf(d.id);
+  return h('div', { class: 'docnav' },
+    h('button', { class: 'link', onclick: () => go('docs') }, '← Alle Dokumente'),
+    h('div', { class: 'row' },
+      h('button', { class: 'small', disabled: !prev, 'aria-label': 'Vorheriges Dokument', onclick: () => openNeighbor(prev, -1) }, '‹'),
+      h('span', { class: 'small muted' }, `${i + 1} / ${docNavIds.length}`),
+      h('button', { class: 'small', disabled: !next, 'aria-label': 'Nächstes Dokument', onclick: () => openNeighbor(next, 1) }, '›')));
+}
+// Waagerechtes Wischen erkennen (nicht in Eingabefeldern, nicht bei markiertem Text)
+function addSwipe(el, fn) {
+  let x0 = null, y0 = 0, t0 = 0;
+  el.addEventListener('touchstart', (e) => {
+    const t = e.target;
+    if (e.touches.length !== 1 || t.closest('textarea, input, select, .tabs, .review-imgs, .noswipe')) { x0 = null; return; }
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
+  }, { passive: true });
+  el.addEventListener('touchend', (e) => {
+    if (x0 == null) return;
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    x0 = null;
+    if (Date.now() - t0 < 700 && Math.abs(dx) > 90 && Math.abs(dy) < Math.abs(dx) * 0.5 && !String(getSelection())) fn(dx < 0 ? 1 : -1);
+  }, { passive: true });
 }
 
 // Kennzeichnung der Herkunft: geprüft / nicht bestätigt / eigener Eintrag
@@ -518,6 +608,61 @@ function tabExplain(d) {
       h('button', { onclick: () => { wissenPrefill = { kind: 'term', t: '' }; go('wissen'); } }, '➕ Begriff ergänzen')));
 }
 // Prüfen: Foto und erkannter Text nebeneinander, Zahlen/Werte hervorgehoben
+// Markierten Text weiterverwenden: als Kontakt, in den Notizblock, für eine KI-Frage
+function contactFromText(t) {
+  const lines = t.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  const c = { name: '', person: '', phone: '', fax: '', email: '', address: '', note: '' };
+  const rest = [];
+  for (const l of lines) {
+    const mail = l.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/);
+    if (mail && !c.email) { c.email = mail[0]; continue; }
+    const fax = l.match(/fax\.?:?\s*([+\d][\d\s/()-]{5,}\d)/i);
+    if (fax && !c.fax) { c.fax = fax[1].trim(); continue; }
+    const tel = l.match(/(?:\+49|0049|\b0)[1-9][\d\s/()-]{5,}\d/);
+    if (tel && !c.phone) { c.phone = tel[0].trim(); continue; }
+    if (/\b\d{5}\s+\S/.test(l) || /(straße|strasse|str\.|weg|gasse|platz|allee|ring)\s*\d/i.test(l)) { c.address = [c.address, l].filter(Boolean).join(', '); continue; }
+    rest.push(l);
+  }
+  c.name = rest.shift() || '';
+  c.person = rest.shift() || '';
+  c.note = rest.join(' ');
+  return c;
+}
+const anonWords = () => settings().anonWords || [];
+async function memoAdd(text, src) {
+  await save({ id: S.uid(), type: 'memo', text: text.trim(), src: src || '', date: today(), createdAt: Date.now() });
+}
+async function kiFrage(text, d) {
+  const map = d?.anonMap || (getItem('recherche-map') || {}).map || {};
+  const r = anonymize(text, { profile: profile(), enabled: Object.fromEntries(DETECTORS.map((x) => [x.id, x.on])), extra: anonWords(), map });
+  if (d) { d.anonMap = map; await save(d); } else await save({ id: 'recherche-map', type: 'anonmap', map });
+  const ta = h('textarea', { rows: 8, value: r.text });
+  const ok = await modal('Für KI-Frage – das wird geteilt', h('div', {},
+    h('p', { class: 'small warn' }, `${countPlaceholders(r.text)} Stellen wurden ersetzt. Bitte selbst durchlesen und bei Bedarf weiter kürzen – nur dieser Text verlässt die App.`), ta,
+    h('p', { class: 'small muted' }, d ? 'Die Antwort kannst du im Dokument unter „Anonymisieren → Antwort zurückholen“ einfügen.' : 'Die Antwort kannst du unter Mehr → Internet-Recherche zurückholen.')),
+  [{ label: '📋 Kopieren', fn: async () => { await copyText(ta.value); toast('Kopiert. Die Zwischenablage wird nach 60 Sekunden geleert.'); return true; } }]);
+  return ok;
+}
+document.addEventListener('selectionchange', () => document.activeElement?._selUpd?.());
+function selectionMenu(ta, d) {
+  const bar = h('div', { class: 'selmenu', role: 'toolbar', 'aria-label': 'Markierten Text verwenden' });
+  const sel = () => ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
+  let last = null;
+  const upd = () => {
+    const t = sel();
+    if (t === last) return;
+    last = t;
+    bar.innerHTML = '';
+    if (t.length < 2) return;
+    bar.append(
+      h('button', { class: 'small', onmousedown: (e) => e.preventDefault(), onclick: () => editContact({ ...contactFromText(t), note: d ? `aus: ${d.title}` : '' }) }, '👤 Als Kontakt'),
+      h('button', { class: 'small', onmousedown: (e) => e.preventDefault(), onclick: async () => { await memoAdd(t, d ? d.title : ''); toast('In den Notizblock gelegt.'); } }, '📝 In Notizblock'),
+      h('button', { class: 'small', onmousedown: (e) => e.preventDefault(), onclick: () => kiFrage(t, d) }, '🌐 Für KI-Frage'));
+  };
+  for (const ev of ['select', 'mouseup', 'keyup', 'touchend']) ta.addEventListener(ev, () => setTimeout(upd, 0));
+  ta._selUpd = upd;
+  return bar;
+}
 function tabReview(d) {
   if (ocrJobs.has(d.id)) return h('div', { class: 'empty' }, 'Der Text wird gerade erkannt …');
   const imgs = h('div', { class: 'review-imgs' });
@@ -531,7 +676,7 @@ function tabReview(d) {
   const keep = !!settings().keepScans;
   return h('div', {},
     h('p', { class: 'small muted' }, 'Vergleiche den Text mit dem Foto, besonders Zahlen, Einheiten und Datum. Fehler direkt im Text korrigieren.'),
-    h('div', { class: 'review' }, imgs, h('div', {}, ta)),
+    h('div', { class: 'review' }, imgs, h('div', {}, ta, selectionMenu(ta, d))),
     labs ? h('details', { class: 'card', open: true }, h('summary', {}, `🧪 Erkannte Werte (${a.labs.length}) – bitte mit dem Papier vergleichen`), labs) : null,
     h('div', { class: 'row wrap' }, h('button', { class: 'primary', onclick: async () => {
       d.text = ta.value;
@@ -550,7 +695,7 @@ function tabText(d) {
   const ta = h('textarea', { class: 'big', value: d.text || '', placeholder: 'Text des Dokuments oder eigene Notiz …' });
   let timer;
   ta.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(async () => { d.text = ta.value; delete d._ab; await save(d); }, 700); });
-  return h('div', {}, h('p', { class: 'muted small' }, 'Die Texterkennung macht manchmal Fehler – hier kannst du den Text korrigieren. Änderungen werden automatisch gespeichert.'), ta,
+  return h('div', {}, h('p', { class: 'muted small' }, 'Die Texterkennung macht manchmal Fehler – hier kannst du den Text korrigieren. Änderungen werden automatisch gespeichert. Tipp: Text markieren, dann „Als Kontakt“, „In Notizblock“ oder „Für KI-Frage“.'), ta, selectionMenu(ta, d),
     (d.blobs || []).length ? h('button', { onclick: async () => {
       if (!(await confirmBox('Text neu erkennen?', 'Der aktuelle Text wird durch eine neue Texterkennung ersetzt.', 'Neu erkennen', 'primary'))) return;
       d.text = ''; await save(d);

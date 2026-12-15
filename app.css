@@ -138,3 +138,24 @@ figure { margin: 8px 0; }
 tr.unklar td { background: #fff7e6; }
 .folders { margin: 6px 0; }
 .scrollx { overflow-x: auto; } td.hoch { color: #b42318; font-weight: 600; } td.niedrig { color: #1d4ed8; font-weight: 600; }
+
+/* Dokumentliste mit Vorschau */
+.drow { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; margin: 6px 0; }
+.drow .dmain { flex: 1; min-width: 0; }
+.drow .snip { color: var(--mut); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin-top: 2px; }
+.drow.selected { border-color: var(--pri); background: var(--lobg); }
+.drow > input[type=checkbox] { margin-top: 18px; }
+.dthumb { width: 48px; height: 64px; flex: none; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; font-size: 1.4rem; overflow: hidden; }
+.dthumb canvas { width: 100%; height: 100%; object-fit: cover; }
+.star { background: none; border: 0; font-size: 1.4rem; min-height: 0; padding: 2px 4px; color: var(--mut); }
+.star.on { color: #d4a000; }
+.bulkbar:empty { display: none; }
+.bulkbar { position: sticky; top: 56px; z-index: 4; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; background: var(--card); border: 1px solid var(--pri); border-radius: var(--r); padding: 8px 10px; margin: 6px 0; }
+.docnav { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0 8px; }
+.selmenu { position: sticky; bottom: calc(70px + var(--safe-b)); z-index: 6; display: flex; gap: 6px; flex-wrap: wrap; background: var(--txt); color: var(--bg); border-radius: 12px; padding: 8px; margin: 6px 0; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
+.selmenu button { background: var(--card); color: var(--txt); }
+.selmenu:empty { display: none; }
+main.slide-l { animation: mg-slide-l .25s ease-out; }
+main.slide-r { animation: mg-slide-r .25s ease-out; }
+@keyframes mg-slide-l { from { transform: translateX(40px); opacity: .4; } to { transform: none; opacity: 1; } }
+@keyframes mg-slide-r { from { transform: translateX(-40px); opacity: .4; } to { transform: none; opacity: 1; } }
