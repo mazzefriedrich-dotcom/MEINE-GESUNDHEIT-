@@ -371,21 +371,22 @@ export const ICD_CHAPTERS = [
   ['S00', 'T98', 'Verletzungen und Vergiftungen'], ['V01', 'Y84', 'Äußere Ursachen'], ['Z00', 'Z99', 'Faktoren, die den Gesundheitszustand beeinflussen'],
   ['U00', 'U99', 'Sonderzwecke (z. B. COVID-19)'],
 ];
+// ICD-10-GM 2026: alle 68 Titel und 22 Kapitel gegen gesund.bund.de + BMSGPK/NHS geprüft (Prüfliste 04_ICD, 15.12.2026)
 export const ICD_COMMON = {
   I10: 'Bluthochdruck ohne bekannte Ursache', I48: 'Vorhofflimmern/-flattern', I25: 'Chronische koronare Herzkrankheit', I50: 'Herzinsuffizienz',
   I21: 'Akuter Herzinfarkt', I63: 'Hirninfarkt (Schlaganfall)', I80: 'Venenentzündung/Thrombose', I83: 'Krampfadern der Beine', I70: 'Arteriosklerose',
   E11: 'Diabetes mellitus Typ 2', E10: 'Diabetes mellitus Typ 1', E78: 'Fettstoffwechselstörung', E66: 'Adipositas', E03: 'Schilddrüsenunterfunktion',
   E04: 'Struma (Schilddrüsenvergrößerung)', E05: 'Schilddrüsenüberfunktion', E06: 'Schilddrüsenentzündung (z. B. Hashimoto)', E55: 'Vitamin-D-Mangel',
-  E61: 'Mangel an Spurenelementen', D50: 'Eisenmangelanämie', J45: 'Asthma bronchiale', J44: 'COPD', J06: 'Akuter Infekt der oberen Atemwege',
-  J18: 'Pneumonie', J30: 'Heuschnupfen/allergischer Schnupfen', K21: 'Refluxkrankheit', K29: 'Gastritis', K57: 'Divertikelkrankheit', K58: 'Reizdarmsyndrom',
+  E61: 'Mangel an sonstigen Spurenelementen', D50: 'Eisenmangelanämie', J45: 'Asthma bronchiale', J44: 'COPD', J06: 'Akuter Infekt der oberen Atemwege',
+  J18: 'Lungenentzündung, Erreger nicht bestimmt', J30: 'Heuschnupfen/allergischer Schnupfen', K21: 'Refluxkrankheit', K29: 'Magen- oder Zwölffingerdarmentzündung (Gastritis/Duodenitis)', K57: 'Divertikelkrankheit', K58: 'Reizdarmsyndrom',
   K76: 'Sonstige Leberkrankheiten (z. B. Fettleber)', K80: 'Gallensteine', M54: 'Rückenschmerzen', M51: 'Bandscheibenschäden (Brust/Lende)',
-  M50: 'Bandscheibenschäden Hals', M17: 'Kniegelenksarthrose', M16: 'Hüftgelenksarthrose', M19: 'Sonstige Arthrose', M79: 'Weichteilschmerzen (z. B. Fibromyalgie)',
-  M81: 'Osteoporose', M10: 'Gicht', M06: 'Rheumatoide Arthritis', M75: 'Schulterläsionen', F32: 'Depressive Episode', F33: 'Wiederkehrende Depression',
-  F41: 'Angststörung', F43: 'Belastungsreaktion/Anpassungsstörung', F45: 'Somatoforme Störung', F51: 'Nichtorganische Schlafstörung', G43: 'Migräne',
+  M50: 'Bandscheibenschäden Hals', M17: 'Kniegelenksarthrose', M16: 'Hüftgelenksarthrose', M19: 'Sonstige Arthrose', M79: 'Sonstige Weichteilerkrankungen (z. B. Fibromyalgie)',
+  M81: 'Osteoporose ohne krankhaften Knochenbruch', M10: 'Gicht', M06: 'Sonstige chronische Polyarthritis (rheumatoide Arthritis ohne Rheumafaktor u. a.; mit Rheumafaktor = M05)', M75: 'Schulterläsionen', F32: 'Depressive Episode', F33: 'Wiederkehrende Depression',
+  F41: 'Andere Angststörungen', F43: 'Belastungsreaktion/Anpassungsstörung', F45: 'Somatoforme Störung', F51: 'Nichtorganische Schlafstörung', G43: 'Migräne',
   G44: 'Andere Kopfschmerzen', G47: 'Schlafstörungen (z. B. Schlafapnoe)', G62: 'Polyneuropathie', G35: 'Multiple Sklerose', G20: 'Parkinson',
   G40: 'Epilepsie', N18: 'Chronische Nierenkrankheit', N39: 'Harnwegsinfekt u. a.', N40: 'Prostatavergrößerung', R10: 'Bauchschmerzen',
   R42: 'Schwindel', R51: 'Kopfschmerz', R53: 'Unwohlsein und Ermüdung', R07: 'Hals- und Brustschmerzen', Z00: 'Allgemeinuntersuchung',
-  Z01: 'Spezielle Untersuchung', Z12: 'Krebsvorsorge', Z95: 'Implantate/Transplantate am Herzen (z. B. Stent)', U07: 'COVID-19',
+  Z01: 'Spezielle Untersuchung', Z12: 'Krebsvorsorge', Z95: 'Implantate/Transplantate am Herzen (z. B. Stent)', U07: 'COVID-19 (U07.1/U07.2) und andere Sonderfälle',
 };
 
 // Wortbausteine zum Entschlüsseln unbekannter Fachwörter
