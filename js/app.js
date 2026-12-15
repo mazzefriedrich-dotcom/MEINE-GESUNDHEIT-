@@ -302,25 +302,29 @@ async function newNote() {
   go('doc', d.id); docTab = 'text';
 }
 
+// Eine Bildseite lesen: Medikationsplan-Code (falls vorhanden) + Texterkennung. Läuft parallel zu anderen Seiten.
+async function recognizePage(blob, onProgress) {
+  let bmp = null, text = '';
+  try { const code = await decodeDataMatrix(blob); bmp = parseBMP(code); if (bmp) text += bmpToText(bmp) + '\n\n'; } catch (e) { console.warn(e); }
+  text += await ocrImage(await prepareImage(blob), onProgress);
+  return { bmp, text };
+}
 async function runOcrForDoc(doc, sources) {
   ocrJobs.set(doc.id, 0);
   let text = '';
   let bmpFound = null;
   try {
-    for (let i = 0; i < sources.length; i++) {
-      const src = sources[i];
-      ocrJobs.set(doc.id, `Seite ${i + 1}/${sources.length}`); refreshIfDoc(doc.id);
-      if (src.kind === 'pdf') text += await pdfToText(src.bytes, (s) => { ocrJobs.set(doc.id, s); refreshIfDoc(doc.id); }) + '\n\n';
-      else {
-        const blob = new Blob([src.bytes], { type: src.mime });
-        try {
-          const code = await decodeDataMatrix(blob);
-          const bmp = parseBMP(code);
-          if (bmp) { bmpFound = bmp; text += bmpToText(bmp) + '\n\n'; }
-        } catch (e) { console.warn(e); }
-        text += await ocrImage(await prepareImage(blob), (p) => { ocrJobs.set(doc.id, `Seite ${i + 1}/${sources.length}: ${Math.round(p * 100)} %`); }) + '\n\n';
-      }
-    }
+    const n = sources.length; let fertig = 0;
+    const show = (t) => { ocrJobs.set(doc.id, t); refreshIfDoc(doc.id); };
+    show(n > 1 ? `0 von ${n} Seiten fertig` : 'läuft …');
+    const results = await Promise.all(sources.map(async (src, i) => {
+      let r;
+      if (src.kind === 'pdf') r = { text: await pdfToText(src.bytes, show) };
+      else r = await (src.pre || recognizePage(new Blob([src.bytes], { type: src.mime }), n === 1 ? (p) => show(`${Math.round(p * 100)} %`) : null));
+      fertig++; if (n > 1) show(`${fertig} von ${n} Seiten fertig`);
+      return r;
+    }));
+    for (const r of results) { if (r.bmp) bmpFound = r.bmp; text += r.text + '\n\n'; }
     const d = getItem(doc.id);
     if (d && bmpFound) { d.bmp = bmpFound; d.category = 'Medikation'; if (/^Scan vom/.test(d.title)) d.title = 'Medikationsplan ' + new Date().toLocaleDateString('de-DE'); }
     if (d) {
@@ -633,12 +637,33 @@ function stopCamera() { if (stream) { stream.getTracks().forEach((t) => t.stop()
 function addPages(d) { scanTarget = d.id; go('scan'); }
 function scannerView() {
   const video = h('video', { autoplay: true, playsinline: true, muted: true });
+  const freeze = h('img', { class: 'freeze', alt: '' });
+  const heart = h('div', { class: 'heart', 'aria-hidden': 'true' }, '❤️');
+  const stage = h('div', { class: 'scan-stage' }, video, freeze, heart);
   const thumbs = h('div', { class: 'thumbs' });
   const status = h('div', { class: 'scan-status' }, 'Kamera wird gestartet …');
+  const tools = h('div', { class: 'scan-tools' });
   const drawThumbs = () => {
     thumbs.innerHTML = '';
-    scanPages.forEach((p, i) => thumbs.append(h('div', { class: 'thumb' }, h('img', { src: p.url }), h('button', { onclick: () => { URL.revokeObjectURL(p.url); scanPages.splice(i, 1); drawThumbs(); } }, '✕'))));
-    status.textContent = scanPages.length ? `${scanPages.length} Seite(n) – weitere aufnehmen oder „Fertig“` : (scanMode === 'medplan' ? 'Ganze Seite fotografieren, mit dem Code unten rechts. Der Code enthält Dosierung und Einnahmezeiten, die Medikamentennamen stehen aber meist nur im Text. Bei mehreren Seiten jede Seite einzeln aufnehmen.' : 'Dokument flach hinlegen, gut ausleuchten, dann auslösen.');
+    scanPages.forEach((p, i) => thumbs.append(h('div', { class: 'thumb' }, h('img', { src: p.url }), h('span', { class: 'thumb-state' }, p.done ? '✓' : '…'), h('button', { onclick: () => { URL.revokeObjectURL(p.url); scanPages.splice(i, 1); drawThumbs(); } }, '✕'))));
+    const offen = scanPages.filter((p) => !p.done).length;
+    status.textContent = scanPages.length ? `${scanPages.length} Seite(n) aufgenommen${offen ? ` · Text wird schon gelesen (${scanPages.length - offen} fertig)` : ' · Text gelesen'} – weitere aufnehmen oder „Fertig“` : (scanMode === 'medplan' ? 'Ganze Seite fotografieren, mit dem Code unten rechts. Der Code enthält Dosierung und Einnahmezeiten, die Medikamentennamen stehen aber meist nur im Text. Bei mehreren Seiten jede Seite einzeln aufnehmen.' : 'Dokument flach hinlegen, gut ausleuchten, dann auslösen.');
+  };
+  // Zoom und Taschenlampe nur anzeigen, wenn die Kamera sie anbietet
+  const setupTools = (track) => {
+    tools.innerHTML = '';
+    const caps = track.getCapabilities?.() || {};
+    if (caps.torch) {
+      let on = false;
+      const b = h('button', { class: 'ghost light', 'aria-pressed': 'false', onclick: async () => { on = !on; try { await track.applyConstraints({ advanced: [{ torch: on }] }); b.textContent = on ? '🔦 Licht aus' : '🔦 Licht an'; b.setAttribute('aria-pressed', String(on)); } catch (e) { on = !on; toast('Licht lässt sich hier nicht schalten.'); } } }, '🔦 Licht an');
+      tools.append(b);
+    }
+    if (caps.zoom && caps.zoom.max > caps.zoom.min) {
+      const cur = track.getSettings?.().zoom || caps.zoom.min;
+      const lab = h('span', { class: 'small' }, `${(+cur).toFixed(1)}×`);
+      tools.append(h('label', { class: 'zoom' }, '🔍', h('input', { type: 'range', min: caps.zoom.min, max: Math.min(caps.zoom.max, 8), step: caps.zoom.step || 0.1, value: cur, 'aria-label': 'Zoom',
+        oninput: (e) => { const z = +e.target.value; lab.textContent = `${z.toFixed(1)}×`; track.applyConstraints({ advanced: [{ zoom: z }] }).catch(() => {}); } }), lab));
+    }
   };
   const start = async () => {
     try {
@@ -647,19 +672,32 @@ function scannerView() {
       const track = stream.getVideoTracks()[0];
       const caps = track.getCapabilities?.() || {};
       if (caps.focusMode?.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+      // Manche Geräte melden Zoom/Licht erst, wenn das Bild läuft
+      setupTools(track); video.addEventListener('playing', () => setupTools(track), { once: true });
     } catch (e) {
       status.textContent = 'Kamera nicht verfügbar (' + e.name + '). Bitte Kamerazugriff erlauben – oder Bilddatei wählen.';
     }
   };
+  // Text schon während des Fotografierens lesen
+  const addPage = (blob) => {
+    const p = { blob, url: URL.createObjectURL(blob), done: false };
+    p.pre = recognizePage(blob).then((r) => { p.done = true; if (view === 'scan') drawThumbs(); return r; }, (e) => { p.done = true; throw e; });
+    p.pre.catch(() => {});
+    scanPages.push(p);
+  };
   const shoot = async () => {
-    if (!stream) return;
+    if (!stream || !video.videoWidth) return;
     const c = document.createElement('canvas');
     c.width = video.videoWidth; c.height = video.videoHeight;
     c.getContext('2d').drawImage(video, 0, 0);
     const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
     c.width = c.height = 0;
-    scanPages.push({ blob, url: URL.createObjectURL(blob) });
-    navigator.vibrate?.(40);
+    addPage(blob);
+    // Deutliche Bestätigung: Bild bleibt kurz stehen, ein Herz erscheint, Handy vibriert
+    freeze.src = scanPages[scanPages.length - 1].url;
+    stage.classList.remove('shot'); void stage.offsetWidth; stage.classList.add('shot');
+    setTimeout(() => stage.classList.remove('shot'), 900);
+    navigator.vibrate?.(60);
     drawThumbs();
   };
   const finish = async () => {
@@ -671,7 +709,7 @@ function scannerView() {
       const bytes = new Uint8Array(await p.blob.arrayBuffer());
       const id = await S.putBlob(bytes, 'image/jpeg');
       blobs.push({ id, mime: 'image/jpeg', name: `scan-${blobs.length + 1}.jpg` });
-      srcs.push({ kind: 'img', bytes, mime: 'image/jpeg', scanId: id });
+      srcs.push({ kind: 'img', bytes, mime: 'image/jpeg', scanId: id, pre: p.pre });
       URL.revokeObjectURL(p.url);
     }
     scanPages = [];
@@ -686,14 +724,14 @@ function scannerView() {
   };
   const fromFile = async () => {
     const files = await pickFile('image/*', true);
-    for (const f of files) scanPages.push({ blob: f, url: URL.createObjectURL(f) });
+    for (const f of files) addPage(f);
     drawThumbs();
   };
   setTimeout(start, 0);
   return h('div', { class: 'scanner' },
     h('div', { class: 'scan-top' }, h('button', { class: 'ghost light', onclick: () => { stopCamera(); scanPages.forEach((p) => URL.revokeObjectURL(p.url)); scanPages = []; scanTarget = null; go('docs'); } }, '✕ Abbrechen'),
       h('span', {}, '🔒 Fotos bleiben nur in der App'), h('button', { class: 'ghost light', onclick: fromFile }, '🖼 Datei')),
-    video, status, thumbs,
+    stage, tools, status, thumbs,
     h('div', { class: 'scan-bar' }, h('span', {}), h('button', { class: 'shutter', onclick: shoot, 'aria-label': 'Aufnehmen' }), h('button', { class: 'primary', onclick: finish }, 'Fertig')));
 }
 

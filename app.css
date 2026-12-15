@@ -99,7 +99,19 @@ pre.code { background: var(--bg); padding: 10px; border-radius: 8px; overflow-x:
 .hidden-user { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 /* Scanner */
 .scanner { position: fixed; inset: 0; background: #000; color: #fff; display: flex; flex-direction: column; }
+.scan-stage { position: relative; flex: 1; min-height: 0; display: flex; }
 .scanner video { flex: 1; width: 100%; min-height: 0; object-fit: contain; background: #000; }
+.scan-stage .freeze { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; pointer-events: none; }
+.scan-stage .heart { position: absolute; left: 50%; top: 50%; font-size: 96px; transform: translate(-50%, -50%) scale(.2); opacity: 0; pointer-events: none; }
+.scan-stage.shot .freeze { animation: mg-freeze .9s ease-out; }
+.scan-stage.shot .heart { animation: mg-heart .9s ease-out; }
+@keyframes mg-freeze { 0% { opacity: 1; filter: brightness(1.6); } 15% { filter: brightness(1); } 70% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes mg-heart { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.2); } 25% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); } 45% { transform: translate(-50%, -50%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1); } }
+.scan-tools { display: flex; justify-content: center; align-items: center; gap: 14px; padding: 4px 8px; flex-wrap: wrap; }
+.scan-tools:empty { display: none; }
+.scan-tools .zoom { display: flex; align-items: center; gap: 6px; }
+.scan-tools .zoom input { width: 160px; }
+.thumb-state { position: absolute; left: 2px; bottom: 2px; background: rgba(0,0,0,.6); color: #fff; font-size: .7rem; border-radius: 4px; padding: 0 3px; }
 .scan-top { display: flex; justify-content: space-between; align-items: center; padding: calc(8px + env(safe-area-inset-top, 0px)) 8px 8px; font-size: .8rem; gap: 6px; }
 .scan-status { text-align: center; padding: 6px; font-size: .9rem; }
 .thumbs { display: flex; gap: 6px; overflow-x: auto; padding: 0 10px; min-height: 0; }
