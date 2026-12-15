@@ -3,6 +3,7 @@ import { analyze, buildKB, detectCategory, detectLetterDate, detectSender, detec
 import { LABS, KB_VERSION } from './knowledge.js';
 import { anonymize, deanonymize, DETECTORS, countPlaceholders } from './anon.js';
 import { buildICS } from './ics.js';
+import * as Stick from './stick.js';
 import { VERIFIED } from './verified.js';
 import { ocrImage, prepareImage, pdfToText, fhirToDocs, renderPdfPages, stopOcr, decodeDataMatrix, parseBMP, bmpToText } from './importers.js';
 import { laufzettelPDF, reportPDF, medPlanPDF, pharmacyPDF, contactsPDF, labTrendPDF, summaryPDF } from './pdfgen.js';
@@ -87,6 +88,13 @@ const activeMeds = () => byType('med').filter((m) => isActiveMed(m));
 const getItem = (id) => items.find((i) => i.id === id);
 const profile = () => getItem('profile') || { id: 'profile', type: 'profile' };
 const settings = () => getItem('settings') || { id: 'settings', type: 'settings', autolock: 5, lockOnHide: true, neutralIcs: true };
+// Bild/Datei laden – liegt es ausgelagert auf dem Stick, von dort (bleibt verschlüsselt bis hier)
+async function loadBlob(b) {
+  const x = await S.getBlob(b.id);
+  if (x || !b.onStick) return x;
+  const raw = await Stick.read(b.onStick).catch(() => null);
+  return raw ? S.decryptBlobRaw(new TextDecoder().decode(raw)) : null;
+}
 async function save(item) {
   item.updatedAt = Date.now();
   await S.putItem(item);
@@ -95,7 +103,7 @@ async function save(item) {
   if (item.type === 'kb') kb = buildKB(byType('kb'));
 }
 async function remove(item) {
-  for (const b of item.blobs || []) await S.deleteBlob(b.id);
+  for (const b of item.blobs || []) { await S.deleteBlob(b.id); if (b.onStick) Stick.remove(b.onStick).catch(() => {}); }
   await S.deleteItem(item.id);
   items = items.filter((x) => x.id !== item.id);
   // Merken, dass gelöscht wurde – damit beim Zusammenführen zweier Geräte nichts zurückkommt
@@ -150,7 +158,7 @@ async function lockScreen() {
   const form = h('form', { class: 'lock-card', autocomplete: 'on', onsubmit: async (e) => {
     e.preventDefault(); msg.textContent = '';
     if (setup) {
-      if (pw.value.length < 10) { msg.textContent = 'Bitte mindestens 10 Zeichen verwenden (z. B. aus Bitwarden generieren).'; return; }
+      if (pw.value.length < 10) { msg.textContent = 'Bitte mindestens 10 Zeichen verwenden. Gut merkbar und sicher: 5–6 zufällige Wörter, z. B. „Tulpe Fahrrad Wolke Senf Brücke“.'; return; }
       if (pw.value !== pw2.value) { msg.textContent = 'Die Passwörter stimmen nicht überein.'; return; }
       btn.disabled = true; btn.textContent = 'Verschlüssele …';
       await S.setup(pw.value);
@@ -179,7 +187,7 @@ async function lockScreen() {
   h('div', { class: 'logo' }, h('img', { src: 'icons/icon-192.png', alt: '' })),
   h('h1', {}, 'Meine Gesundheit'),
   h('p', { class: 'muted' }, setup
-    ? 'Lege ein starkes Passwort fest. Damit werden alle Daten auf diesem Gerät verschlüsselt. Tipp: In Bitwarden generieren und speichern. Ohne das Passwort sind die Daten nicht wiederherstellbar.'
+    ? 'Lege ein starkes Passwort fest. Damit werden alle Daten auf diesem Gerät verschlüsselt. Tipp: 5–6 zufällige Wörter. Auf Papier aufschreiben und an zwei getrennten Orten aufbewahren. Ohne das Passwort sind die Daten nicht wiederherstellbar.'
     : 'Deine Daten sind verschlüsselt. Bitte entsperren.'),
   user, pw, pw2, btn, msg,
   h('p', { class: 'tiny muted' }, '100 % offline · AES-256-Verschlüsselung · keine Cloud, kein Tracking'));
@@ -194,6 +202,7 @@ async function afterUnlock(failsBefore = 0) {
   lastActivity = Date.now();
   go('docs');
   S.ensureIntruderKey().catch(() => {});
+  setTimeout(() => autoStickBackup().catch(() => {}), 1500);
   const shots = await S.readIntruders().catch(() => []);
   if (failsBefore || shots.length) {
     const urls = [];
@@ -675,7 +684,7 @@ function selectionMenu(ta, d) {
 function tabReview(d) {
   if (ocrJobs.has(d.id)) return h('div', { class: 'empty' }, 'Der Text wird gerade erkannt …');
   const imgs = h('div', { class: 'review-imgs' });
-  (async () => { for (const b of (d.blobs || []).filter((x) => x.mime.startsWith('image/'))) { const x = await S.getBlob(b.id); if (!x) continue; const u = URL.createObjectURL(new Blob([x.bytes], { type: x.mime })); imgs.append(h('img', { src: u, onload: () => setTimeout(() => URL.revokeObjectURL(u), 60000) })); } })();
+  (async () => { for (const b of (d.blobs || []).filter((x) => x.mime.startsWith('image/'))) { const x = await loadBlob(b); if (!x) continue; const u = URL.createObjectURL(new Blob([x.bytes], { type: x.mime })); imgs.append(h('img', { src: u, onload: () => setTimeout(() => URL.revokeObjectURL(u), 60000) })); } })();
   const ta = h('textarea', { class: 'big', value: d.text || '' });
   let timer;
   ta.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(async () => { d.text = ta.value; delete d._ab; await save(d); render(); }, 1200); });
@@ -709,7 +718,7 @@ function tabText(d) {
       if (!(await confirmBox('Text neu erkennen?', 'Der aktuelle Text wird durch eine neue Texterkennung ersetzt.', 'Neu erkennen', 'primary'))) return;
       d.text = ''; await save(d);
       const srcs = [];
-      for (const b of d.blobs) { const x = await S.getBlob(b.id); srcs.push({ kind: x.mime.includes('pdf') ? 'pdf' : 'img', bytes: x.bytes, mime: x.mime }); }
+      for (const b of d.blobs) { const x = await loadBlob(b); if (!x) continue; srcs.push({ kind: x.mime.includes('pdf') ? 'pdf' : 'img', bytes: x.bytes, mime: x.mime }); }
       runOcrForDoc(d, srcs); render();
     } }, '🔁 Text neu erkennen') : null);
 }
@@ -718,9 +727,10 @@ function tabPages(d) {
   if (!(d.blobs || []).length) wrap.append(h('div', { class: 'empty' }, d.scansRemoved ? `Die Fotos wurden nach der Prüfung gelöscht.${d.storage ? ' Papier-Original: ' + d.storage + '.' : ' Tipp: oben den Ablageort des Papier-Originals eintragen.'}` : 'Keine Seiten/Bilder gespeichert.'));
   (async () => {
     for (const b of d.blobs || []) {
-      const x = await S.getBlob(b.id);
-      if (!x) continue;
+      const x = await loadBlob(b);
+      if (!x) { if (b.onStick) wrap.append(h('div', { class: 'card warnbox' }, `🔌 „${b.name || 'Seite'}“ liegt auf dem USB-Stick. Bitte den Stick einstecken und die Seite neu öffnen.`)); continue; }
       const box = h('div', { class: 'pagebox' });
+      if (b.onStick) box.append(h('div', { class: 'small muted' }, '🔌 vom USB-Stick geladen'));
       if (x.mime.includes('pdf')) { await renderPdfPages(x.bytes, box); }
       else {
         const url = URL.createObjectURL(new Blob([x.bytes], { type: x.mime }));
@@ -728,7 +738,7 @@ function tabPages(d) {
       }
       box.append(h('div', { class: 'row' },
         h('button', { class: 'small', onclick: () => shareOrDownload(new Blob([x.bytes], { type: x.mime }), b.name || ('seite.' + (x.mime.includes('pdf') ? 'pdf' : 'jpg'))) }, 'Exportieren (unverschlüsselt)'),
-        h('button', { class: 'small danger', onclick: async () => { if (await confirmBox('Seite löschen?', 'Diese Seite wird endgültig gelöscht.', 'Löschen')) { await S.deleteBlob(b.id); d.blobs = d.blobs.filter((z) => z.id !== b.id); await save(d); render(); } } }, 'Löschen')));
+        h('button', { class: 'small danger', onclick: async () => { if (await confirmBox('Seite löschen?', 'Diese Seite wird endgültig gelöscht.', 'Löschen')) { await S.deleteBlob(b.id); if (b.onStick) await Stick.remove(b.onStick).catch(() => {}); d.blobs = d.blobs.filter((z) => z.id !== b.id); await save(d); render(); } } }, 'Löschen')));
       wrap.append(box);
     }
   })();
@@ -1719,7 +1729,7 @@ async function importSealed(text) {
   } catch (e) { toast(e.message, 4000); }
 }
 // ---- Sicherung auf USB-Stick / Festplatte ----
-const LIESMICH = `MEINE GESUNDHEIT – NOTFALL-PAKET\r\n\r\nDieser Ordner enthält:\r\n- meine-gesundheit-sicherung-DATUM.ghb: verschlüsselte Sicherung aller Daten (nur mit Passwort lesbar).\r\n- Notfall-Viewer.html: öffnet die Sicherung auch OHNE App (Doppelklick am PC, oder auf dem Handy mit Chrome öffnen).\r\n- LIES-MICH.txt: diese Datei.\r\n\r\nWiederherstellen in der App: App installieren (Link aus Bitwarden-Notiz bzw. GitHub), Passwort neu festlegen,\r\ndann Mehr -> Sicherung & Austausch -> Datei öffnen -> .ghb wählen -> Sicherungs-Passwort eingeben.\r\n\r\nNur anschauen/ausdrucken: Notfall-Viewer.html öffnen, .ghb wählen, Passwort eingeben.\r\n\r\nDas Passwort steht NICHT auf dem Stick – es ist in Bitwarden gespeichert.\r\n`;
+const LIESMICH = `MEINE GESUNDHEIT – USB-STICK / NOTFALL-PAKET\r\n\r\nDieser Ordner enthält:\r\n- MeineGesundheit-Auto-DATUM.ghb: automatische Sicherung (öffnet sich mit dem App-Passwort, das beim Sichern galt).\r\n- meine-gesundheit-sicherung-DATUM.ghb: von Hand erstellte Sicherung (öffnet sich mit dem dabei gewählten Passwort).\r\n- MeineGesundheit-Scan-....mgb: ausgelagerte große Scans (verschlüsselt, nur mit der App lesbar).\r\n- Notfall-Viewer.html: öffnet eine Sicherung auch OHNE App (am PC doppelklicken, oder auf dem Handy mit Chrome öffnen).\r\n- LIES-MICH.txt: diese Datei.\r\n\r\nNeues Gerät: App installieren, neues Passwort festlegen, dann Mehr -> Sicherung & Austausch -> Datei öffnen -> neueste .ghb wählen -> Passwort eingeben -> Ersetzen.\r\n\r\nAlles hier ist verschlüsselt. Das Passwort steht NICHT auf dem Stick – es liegt auf Papier an zwei getrennten Orten.\r\nWICHTIG: Ein Stick kann kaputtgehen oder verloren gehen. Immer einen zweiten Stick an einem anderen Ort haben.\r\n`;
 async function backupBlob(pw) {
   const pkg = await S.sealPackage(pw, await collect(), 'backup');
   const s = settings(); s.lastBackup = Date.now(); await save(s);
@@ -1735,7 +1745,7 @@ async function idbHandle(op, val) {
   });
 }
 async function notfallPaket() {
-  const pw = await askPassword('Sicherungs-Passwort', 'Mit diesem Passwort wird die Sicherung verschlüsselt (z. B. dein App-Passwort aus Bitwarden). Es wird nicht auf dem Stick gespeichert.', true);
+  const pw = await askPassword('Sicherungs-Passwort', 'Mit diesem Passwort wird die Sicherung verschlüsselt (z. B. dein App-Passwort). Es wird nicht auf dem Stick gespeichert.', true);
   if (!pw) return;
   toast('Erstelle Notfall-Paket …');
   const name = `meine-gesundheit-sicherung-${today()}.ghb`;
@@ -1760,18 +1770,110 @@ async function notfallPaket() {
 }
 async function forgetBackupDir() { await idbHandle('put', null); toast('Gemerkter Ordner vergessen.'); }
 
+// ---- USB-Stick: automatische Sicherung und ausgelagerte Scans ----
+const AUTO_PREFIX = 'MeineGesundheit-Auto-';
+async function stickBackup(silent = false) {
+  const name = await Stick.name(!silent);
+  if (!name) { if (!silent) toast('Stick nicht erreichbar – bitte einstecken bzw. Ordner neu wählen.', 4000); return false; }
+  try {
+    if (!silent) toast('Sichere auf den Stick …');
+    const pkg = await S.sealWithVault(await collect(), 'backup');
+    const file = `${AUTO_PREFIX}${today()}.ghb`;
+    await Stick.write(file, pkg);
+    // Gegenprobe: Datei zurücklesen und vergleichen
+    const back = await Stick.read(file);
+    if (!back || new TextDecoder().decode(back) !== pkg) throw new Error('Gegenprobe fehlgeschlagen – Sicherung auf dem Stick ist nicht lesbar.');
+    await Stick.write('Notfall-Viewer.html', new TextEncoder().encode(await (await viewerBlob()).text()));
+    await Stick.write('LIES-MICH.txt', LIESMICH);
+    const autos = (await Stick.list()).filter((f) => f.name.startsWith(AUTO_PREFIX)).sort((a, b) => b.name.localeCompare(a.name));
+    for (const old of autos.slice(5)) await Stick.remove(old.name); // nur die 5 neuesten behalten
+    const st = settings(); st.lastStickBackup = Date.now(); st.lastBackup = Date.now(); await save(st);
+    if (!silent) toast(`Auf „${name}“ gesichert und geprüft.`, 4000);
+    return true;
+  } catch (e) { toast('Stick-Sicherung fehlgeschlagen: ' + e.message, 6000); return false; }
+}
+async function autoStickBackup() {
+  const st = settings();
+  if (!st.stickAuto || !(await Stick.configured())) return;
+  const last = st.lastStickBackup || 0;
+  const changed = items.some((i) => (i.updatedAt || 0) > last && i.id !== 'settings');
+  if (!changed && Date.now() - last < 7 * 86400000) return;
+  if (await Stick.name(false)) await stickBackup(true) && toast('🔌 Automatisch auf den Stick gesichert.');
+}
+async function outsourceDialog() {
+  if (!(await Stick.name(true))) { toast('Stick nicht erreichbar.'); return; }
+  const cand = [];
+  for (const d of byType('doc')) for (const b of d.blobs || []) if (!b.onStick) { const raw = await S.getBlobRaw(b.id); if (raw && raw.length > 700000) cand.push({ d, b, size: Math.round(raw.length * 0.75 / 1048576 * 10) / 10, sel: true }); }
+  if (!cand.length) { toast('Keine großen Scans (über 0,5 MB) auf dem Gerät.'); return; }
+  const ok = await modal('Große Scans auf den Stick auslagern', h('div', {},
+    h('p', { class: 'small warn' }, 'Ausgelagerte Scans liegen danach NUR auf dem Stick (verschlüsselt). Ist der Stick kaputt oder weg, sind sie verloren. Deshalb vorher eine zweite Sicherung auf einem anderen Stick machen. Der Text der Dokumente bleibt auf dem Gerät.'),
+    cand.map((c) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { c.sel = e.target.checked; } }), `${c.d.title} – ${c.b.name || 'Seite'} (${c.size} MB)`))),
+  [{ label: 'Auslagern', fn: () => true }]);
+  if (!ok) return;
+  let n = 0;
+  for (const c of cand.filter((x) => x.sel)) {
+    const raw = await S.getBlobRaw(c.b.id);
+    const file = `MeineGesundheit-Scan-${c.b.id}.mgb`;
+    try {
+      await Stick.write(file, raw);
+      const back = await Stick.read(file);
+      if (!back || new TextDecoder().decode(back) !== raw) throw new Error('Gegenprobe fehlgeschlagen');
+      c.b.onStick = file; await save(c.d); await S.deleteBlob(c.b.id); n++;
+    } catch (e) { toast(`Nicht ausgelagert: ${c.b.name || 'Seite'} (${e.message})`, 5000); }
+  }
+  toast(`${n} Scan(s) ausgelagert.`, 4000); render();
+}
+async function bringBackDialog() {
+  const list = byType('doc').flatMap((d) => (d.blobs || []).filter((b) => b.onStick).map((b) => ({ d, b })));
+  if (!list.length) { toast('Nichts ausgelagert.'); return; }
+  if (!(await Stick.name(true))) { toast('Stick nicht erreichbar.'); return; }
+  let n = 0;
+  for (const { d, b } of list) {
+    const raw = await Stick.read(b.onStick);
+    if (!raw) continue;
+    try { await S.putBlobRaw(b.id, new TextDecoder().decode(raw)); delete b.onStick; await save(d); n++; } catch (e) { console.warn(e); }
+  }
+  toast(`${n} von ${list.length} Scan(s) zurück auf dem Gerät. Die Dateien bleiben zusätzlich auf dem Stick.`, 5000); render();
+}
+function stickCard() {
+  const st = settings();
+  const box = h('div', { class: 'card' }, h('strong', {}, '🔌 USB-Stick / Festplatte'), h('p', { class: 'small muted' }, 'Prüfe Stick …'));
+  (async () => {
+    const conf = await Stick.configured();
+    const name = conf ? await Stick.name(false) : null;
+    const onStick = byType('doc').reduce((n, d) => n + (d.blobs || []).filter((b) => b.onStick).length, 0);
+    box.replaceChildren(h('strong', {}, '🔌 USB-Stick / Festplatte'),
+      !Stick.supported() ? h('p', { class: 'small' }, 'In diesem Browser nicht möglich. In der Android-App oder am PC mit Chrome/Edge geht es.')
+        : h('div', {},
+          h('p', { class: 'small' }, !conf ? 'Noch kein Stick eingerichtet. Stick (mit OTG-Adapter) einstecken, dann „Stick wählen“ und einen Ordner darauf auswählen.'
+            : name ? `✅ Eingerichtet und eingesteckt: „${name}“.` : '⚠️ Eingerichtet, aber gerade nicht erreichbar (nicht eingesteckt?).'),
+          st.lastStickBackup ? h('p', { class: 'small muted' }, 'Letzte Stick-Sicherung: ' + new Date(st.lastStickBackup).toLocaleString('de-DE')) : null,
+          h('div', { class: 'row wrap' },
+            h('button', { class: conf ? '' : 'primary', onclick: async () => { const n = await Stick.choose().catch(() => null); if (n) { const s2 = settings(); s2.stickAuto = true; await save(s2); toast(`Ordner „${n}“ gewählt.`); await stickBackup(false); } render(); } }, conf ? 'Anderen Ordner wählen' : 'Stick wählen'),
+            conf ? h('button', { class: 'primary', onclick: async () => { await stickBackup(false); render(); } }, '💾 Jetzt auf Stick sichern') : null),
+          conf ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!st.stickAuto, onchange: async (e) => { const s2 = settings(); s2.stickAuto = e.target.checked; await save(s2); } }), 'Automatisch sichern, wenn der Stick beim Entsperren eingesteckt ist (nur bei Änderungen, die 5 neuesten bleiben)') : null,
+          conf ? h('p', { class: 'small muted' }, 'Automatische Sicherungen öffnen sich mit dem App-Passwort. Nach einem Passwortwechsel brauchen ältere Stick-Sicherungen das alte Passwort – deshalb danach gleich neu sichern.') : null,
+          conf ? h('div', { class: 'row wrap' },
+            h('button', { class: 'small', onclick: outsourceDialog }, '📦 Große Scans auslagern'),
+            onStick ? h('button', { class: 'small', onclick: bringBackDialog }, `↩ ${onStick} ausgelagerte zurückholen`) : null,
+            h('button', { class: 'small ghost', onclick: async () => { await Stick.forget(); render(); } }, 'Stick vergessen')) : null));
+  })();
+  return box;
+}
+
 function sicherungView() {
   return h('section', {}, back(), h('h2', {}, 'Sicherung & Austausch'),
     h('div', { class: 'note' }, 'Deine Daten liegen nur in dieser App auf diesem Gerät. Wenn das Handy verloren geht oder Browserdaten gelöscht werden, sind sie weg. Exportiere deshalb regelmäßig eine verschlüsselte Sicherung (z. B. auf einen USB-Stick oder in einen Cloud-Ordner – sie ist dort unlesbar ohne Passwort).'),
     h('div', { class: 'card' }, h('strong', {}, 'Komplette Sicherung'),
-      h('p', { class: 'small muted' }, 'Alle Dokumente, Bilder, Medikamente, Termine, Wissen. Verschlüsselt mit einem Passwort deiner Wahl (kann dasselbe wie das App-Passwort sein, z. B. aus Bitwarden).'),
+      h('p', { class: 'small muted' }, 'Alle Dokumente, Bilder, Medikamente, Termine, Wissen. Verschlüsselt mit einem Passwort deiner Wahl (kann dasselbe wie das App-Passwort sein).'),
       h('button', { class: 'primary', onclick: async () => {
-        const pw = await askPassword('Sicherungs-Passwort', 'Mit diesem Passwort wird die Sicherungsdatei verschlüsselt. Bitte in Bitwarden speichern.', true);
+        const pw = await askPassword('Sicherungs-Passwort', 'Mit diesem Passwort wird die Sicherungsdatei verschlüsselt. Bitte aufschreiben (Papier, zwei Orte).', true);
         if (!pw) return; toast('Erstelle Sicherung …');
         shareOrDownload(await backupBlob(pw), `meine-gesundheit-sicherung-${today()}.ghb`);
       } }, '💾 Sicherung exportieren'),
       settings().lastBackup ? h('p', { class: 'small muted' }, 'Letzte Sicherung: ' + new Date(settings().lastBackup).toLocaleString('de-DE')) : h('p', { class: 'small warn' }, 'Noch keine Sicherung erstellt.')),
-    h('div', { class: 'card' }, h('strong', {}, '🔌 Notfall-Paket auf USB-Stick / Festplatte'),
+    stickCard(),
+    h('div', { class: 'card' }, h('strong', {}, '🧳 Notfall-Paket mit eigenem Passwort'),
       h('p', { class: 'small muted' }, 'Speichert Sicherung, Notfall-Viewer (öffnet die Sicherung auch ohne App) und eine Lies-mich-Datei zusammen.'),
       h('ul', { class: 'small' },
         h('li', {}, 'Handy: USB-Stick (mit OTG-Adapter) einstecken → „Notfall-Paket speichern“ → im Teilen-Menü „Dateien“ bzw. „In Dateien speichern“ → den Stick wählen.'),
@@ -1803,7 +1905,7 @@ function einstellungenView() {
     h('div', { class: 'card' }, h('strong', {}, 'App-Passwort ändern'),
       h('button', { onclick: async () => {
         const old = await askPassword('Aktuelles Passwort', 'Bitte das bisherige Passwort eingeben.'); if (!old) return;
-        const nw = await askPassword('Neues Passwort', 'Mindestens 10 Zeichen. Danach in Bitwarden aktualisieren!', true); if (!nw) return;
+        const nw = await askPassword('Neues Passwort', 'Mindestens 10 Zeichen. Danach den Zettel mit dem Passwort an beiden Orten erneuern! Fingerabdruck und Passwort-QR-Code müssen danach neu eingerichtet werden.', true); if (!nw) return;
         if (nw.length < 10) { toast('Mindestens 10 Zeichen.'); return; }
         toast((await S.changePassword(old, nw)) ? 'Passwort geändert.' : 'Altes Passwort falsch.');
       } }, '🔑 Passwort ändern')),
@@ -1851,7 +1953,7 @@ function infoView() {
       li('Nach Inaktivität oder im Hintergrund sperrt sich die App automatisch.'),
       li('Anonymisieren ersetzt persönliche Angaben durch Platzhalter. Prüfe den Text trotzdem immer selbst, bevor du ihn irgendwo einfügst.'))),
     h('div', { class: 'card' }, h('strong', {}, 'Wichtig'), h('ul', {},
-      li('Passwort vergessen = Daten verloren. Speichere es in Bitwarden.'),
+      li('Passwort vergessen = Daten verloren. Bewahre es auf Papier an zwei getrennten Orten auf (z. B. zu Hause und bei einer Vertrauensperson).'),
       li('Erstelle regelmäßig eine verschlüsselte Sicherung (Mehr → Sicherung).'),
       li('Importierte Dateien (z. B. aus der ePA-App oder Downloads) liegen danach noch im Download-Ordner – dort selbst löschen.'),
       li('Kalender-Einträge liegen in deinem Kalender und damit evtl. in der Cloud. Daher standardmäßig neutrale Titel.'),

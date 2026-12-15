@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
     private static final int REQ_OPEN_TREE = 13;
     private static final int REQ_CAMERA_PERM = 14;
     private static final int REQ_AUDIO_PERM = 15;
+    private static final int REQ_STICK_TREE = 16;
     private SpeechRecognizer recognizer;
 
     private WebView web;
@@ -302,6 +303,18 @@ public class MainActivity extends Activity {
                 boolean ok = writeTo(data.getData(), pendingFiles.get(0));
                 finishJob(ok, ok ? "Gespeichert." : "Speichern fehlgeschlagen.");
             } else finishJob(false, null);
+        } else if (req == REQ_STICK_TREE) {
+            String name = null;
+            if (result == RESULT_OK && data != null && data.getData() != null) {
+                Uri tree = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    prefs().edit().putString("stickTree", tree.toString()).apply();
+                    name = stickNameNow();
+                } catch (Exception ignored) { }
+            }
+            final String n = name;
+            web.evaluateJavascript("window.MGStickChosen&&window.MGStickChosen(" + (n == null ? "null" : jsStr(n)) + ")", null);
         } else if (req == REQ_OPEN_TREE) {
             if (result == RESULT_OK && data != null && data.getData() != null) {
                 Uri tree = data.getData();
@@ -452,6 +465,30 @@ public class MainActivity extends Activity {
         finishJob(true, null);
     }
 
+    // ---------- USB-Stick / Ordner (Speicherzugriffs-Framework, keine Speicher-Berechtigung nötig) ----------
+    private Uri stickTree() { String t = prefs().getString("stickTree", null); return t == null ? null : Uri.parse(t); }
+
+    private String stickNameNow() {
+        Uri tree = stickTree();
+        if (tree == null) return null;
+        Uri dir = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        try (android.database.Cursor c = getContentResolver().query(dir, new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getString(0);
+        } catch (Exception e) { return null; } // Stick abgezogen
+        return null;
+    }
+
+    private Uri stickFile(String name, boolean create) throws Exception {
+        Uri tree = stickTree();
+        if (tree == null) return null;
+        Uri f = findChild(tree, name);
+        if (f == null && create) {
+            Uri dir = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+            f = DocumentsContract.createDocument(getContentResolver(), dir, "application/octet-stream", name);
+        }
+        return f;
+    }
+
     // ---------- Diktat: NUR Spracherkennung auf dem Gerät (Android 12+), nie über das Internet ----------
     static boolean onDeviceDictation(Context c) {
         if (Build.VERSION.SDK_INT < 31) return false;
@@ -553,6 +590,63 @@ public class MainActivity extends Activity {
                 PrintDocumentAdapter a = web.createPrintDocumentAdapter(title == null || title.isEmpty() ? "Meine Gesundheit" : title);
                 pm.print(title == null || title.isEmpty() ? "Meine Gesundheit" : title, a, new PrintAttributes.Builder().build());
             });
+        }
+
+        @JavascriptInterface public void stickChoose() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                try { startActivityForResult(i, REQ_STICK_TREE); }
+                catch (Exception e) { web.evaluateJavascript("window.MGStickChosen&&window.MGStickChosen(null)", null); }
+            });
+        }
+        @JavascriptInterface public boolean stickConfigured() { return stickTree() != null; }
+        @JavascriptInterface public String stickName() { return stickNameNow(); }
+        @JavascriptInterface public void stickForget() {
+            Uri t = stickTree();
+            if (t != null) try { getContentResolver().releasePersistableUriPermission(t, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); } catch (Exception ignored) { }
+            prefs().edit().remove("stickTree").apply();
+        }
+        @JavascriptInterface public boolean stickWrite(String bufferId, String name) {
+            try {
+                Uri f = stickFile(safeName(name), true);
+                boolean ok = f != null && writeTo(f, bufferId);
+                synchronized (buffers) { buffers.remove(bufferId); bufferMeta.remove(bufferId); }
+                return ok;
+            } catch (Exception e) { synchronized (buffers) { buffers.remove(bufferId); bufferMeta.remove(bufferId); } return false; }
+        }
+        @JavascriptInterface public String stickRead(String name) {
+            try {
+                Uri f = stickFile(safeName(name), false);
+                if (f == null) return null;
+                try (InputStream in = getContentResolver().openInputStream(f)) {
+                    if (in == null) return null;
+                    ByteArrayOutputStream o = new ByteArrayOutputStream();
+                    byte[] b = new byte[65536]; int n;
+                    while ((n = in.read(b)) > 0) o.write(b, 0, n);
+                    return Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP);
+                }
+            } catch (Exception e) { return null; }
+        }
+        @JavascriptInterface public String stickList() {
+            Uri tree = stickTree();
+            if (tree == null) return "[]";
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+            StringBuilder b = new StringBuilder("[");
+            try (android.database.Cursor c = getContentResolver().query(children, new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED, DocumentsContract.Document.COLUMN_MIME_TYPE}, null, null, null)) {
+                if (c == null) return "[]";
+                boolean first = true;
+                while (c.moveToNext()) {
+                    if (DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(3))) continue;
+                    if (!first) b.append(',');
+                    first = false;
+                    b.append("{\"name\":").append(jsStr(c.getString(0))).append(",\"size\":").append(c.getLong(1)).append(",\"modified\":").append(c.getLong(2)).append('}');
+                }
+            } catch (Exception e) { return "[]"; }
+            return b.append(']').toString();
+        }
+        @JavascriptInterface public boolean stickDelete(String name) {
+            try { Uri f = stickFile(safeName(name), false); return f == null || DocumentsContract.deleteDocument(getContentResolver(), f); } catch (Exception e) { return false; }
         }
 
         @JavascriptInterface public boolean dictateAvailable() { return onDeviceDictation(MainActivity.this); }

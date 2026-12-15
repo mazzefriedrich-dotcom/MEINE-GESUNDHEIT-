@@ -102,3 +102,11 @@ test('Prüfpaket enthält keine Schlüssel, Passwörter, Zugangsdaten oder pers�
   const { funde } = scan(ROOT);
   assert.deepEqual(funde, []);
 });
+
+test('Alle App-Module sind syntaktisch gültig', async () => {
+  const { spawnSync } = await import('node:child_process');
+  for (const f of readdirSync(path.join(WEB, 'js')).filter((x) => x.endsWith('.js'))) {
+    const r = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: readFileSync(path.join(WEB, 'js', f)), encoding: 'utf8' });
+    assert.equal(r.status, 0, `${f}: ${r.stderr}`);
+  }
+});
