@@ -130,19 +130,21 @@ export function findActions(text) {
 }
 
 // Unbekannte Fachwörter in Bestandteile zerlegen
+// Prüfstand eines Bausteins: ohne Zusatz = 2 Quellen, sonst kurzer Vermerk
+const partMark = (art, b) => (VERIFIED.part && VERIFIED.part[art] && VERIFIED.part[art][b] ? '' : VERIFIED.part1 && VERIFIED.part1[art] && VERIFIED.part1[art][b] ? ' (1 Quelle)' : ' (ungeprüft)');
 export function decodeWord(word) {
   const w = word.toLowerCase();
   const parts = [];
   let rest = w;
-  for (const [p, m] of PARTS.prefix.filter(([p]) => p.length > 2)) if (rest.startsWith(p)) { parts.push(`${p}- = ${m}`); rest = rest.slice(p.length); break; }
+  for (const [p, m] of PARTS.prefix.filter(([p]) => p.length > 2)) if (rest.startsWith(p)) { parts.push(`${p}- = ${m}${partMark('prefix', p)}`); rest = rest.slice(p.length); break; }
   const roots = [];
   for (const [r, m] of [...PARTS.root].sort((a, b) => b[0].length - a[0].length)) {
     if (r.length < 3) continue;
     if (rest.includes(r) && !roots.some((x) => x.r.includes(r))) roots.push({ r, m });
   }
-  roots.slice(0, 2).forEach(({ r, m }) => parts.push(`${r} = ${m}`));
+  roots.slice(0, 2).forEach(({ r, m }) => parts.push(`${r} = ${m}${partMark('root', r)}`));
   let suf = null;
-  for (const [s, m] of [...PARTS.suffix].sort((a, b) => b[0].length - a[0].length)) if (w.endsWith(s) || w.endsWith(s + 'n') || w.endsWith(s + 'en')) { suf = `-${s} = ${m}`; break; }
+  for (const [s, m] of [...PARTS.suffix].sort((a, b) => b[0].length - a[0].length)) if (w.endsWith(s) || w.endsWith(s + 'n') || w.endsWith(s + 'en')) { suf = `-${s} = ${m}${partMark('suffix', s)}`; break; }
   if (suf) parts.push(suf);
   return (roots.length && (suf || parts.length >= 2)) ? parts : null;
 }

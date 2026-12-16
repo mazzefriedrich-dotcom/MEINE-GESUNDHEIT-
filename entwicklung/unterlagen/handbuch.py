@@ -156,7 +156,7 @@ S += [P('6  Verstehen', 'h1'),
              'Unter <b>Mehr → Laborwerte im Verlauf</b> siehst du alle Werte über die Zeit als Tabelle, auf Wunsch als PDF.']),
       P('Fakt, Empfehlung und „nicht bestätigt“', 'h2'),
       tabelle(['Kennzeichen', 'Bedeutung'], [
-          ['✓ geprüft (mit Quelle)', 'Die Aussage ist gegen mindestens zwei unabhängige offizielle Quellen geprüft, etwa Fachinformation, NHS, Leitlinien oder amtliche Gesundheitsportale. Stand Dezember 2026: 159 von 202 Medikamenten, 61 von 62 Wechselwirkungen, 50 von 95 Laborwerten, 286 von 480 Fachbegriffen, 97 von 203 Abkürzungen, alle ICD-Codes.'],
+          ['✓ geprüft (mit Quelle)', 'Die Aussage ist gegen mindestens zwei unabhängige offizielle Quellen geprüft, etwa Fachinformation, NHS, Leitlinien oder amtliche Gesundheitsportale. Stand Dezember 2026: 159 von 202 Medikamenten, 61 von 62 Wechselwirkungen, 50 von 95 Laborwerten, 286 von 480 Fachbegriffen, 97 von 203 Abkürzungen, 104 von 137 Wortbausteinen, alle ICD-Codes.'],
           ['Empfehlung', 'Ein vorsichtiger Rat ohne ausdrücklichen Beleg, etwa „langsam aufstehen“ oder „keinen Alkohol dazu“. Er bleibt drin, weil er nicht schadet, ist aber sichtbar vom geprüften Fakt getrennt.'],
           ['nur durch eine Quelle bestätigt', 'Eine offizielle Quelle bestätigt den Text, eine zweite fehlt noch (87 Fachbegriffe, 57 Abkürzungen). Meist richtig, aber mit Vorsicht lesen.'],
           ['allgemeine Abkürzung', 'Alltagskürzel wie „re.“ oder „ca.“ ohne medizinische Aussage. Dafür braucht es keine Fachquelle.'],

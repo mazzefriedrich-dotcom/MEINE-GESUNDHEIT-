@@ -639,7 +639,7 @@ function tabExplain(d) {
     sec('💊 Erwähnte Medikamente', a.meds.length ? h('dl', {}, a.meds.map((m) => [h('dt', {}, m.n, qb(m)), h('dd', {}, h('div', {}, 'Wofür: ' + m.f), h('div', {}, 'Beachten: ' + m.b), tipLine(m))])) : null),
     sec('⚠️ Mögliche Wechselwirkungen (auch mit deinen Medikamenten)', inter.length ? h('ul', {}, inter.map((i) => h('li', {}, i.msg, qb(i), h('div', { class: 'small muted' }, i.between.join(' + '))))) : null),
     sec('🗒 Eigene Merkhinweise', a.notes.length ? h('dl', {}, a.notes.map((n) => [h('dt', {}, n.t), h('dd', {}, n.e)])) : null),
-    sec('🧩 Weitere Fachwörter – Wortbestandteile', a.decoded.length ? h('dl', {}, a.decoded.map((w) => [h('dt', {}, w.word), h('dd', {}, w.parts.join(' + '))])) : null, false),
+    sec('🧩 Weitere Fachwörter – Wortbestandteile', a.decoded.length ? h('dl', {}, [...a.decoded.map((w) => [h('dt', {}, w.word), h('dd', {}, w.parts.join(' + '))]), h('dd', { class: 'tiny muted' }, 'Bausteine ohne Zusatz sind durch zwei Quellen geprüft (MSD Manual, EAH Jena, Uni Lübeck, Patientenombudsschaft Steiermark). „(1 Quelle)“ = nur eine Quelle, „(ungeprüft)“ = keine Quelle gefunden. Die Zerlegung ist nur eine Lesehilfe.')]) : null, false),
     sec('🧪 Alle erkannten Laborwerte', a.labs.length ? h('table', { class: 'tbl' }, h('tr', {}, h('th', {}, 'Wert'), h('th', {}, 'Ergebnis'), h('th', {}, 'Norm'), h('th', {}, '')),
       a.labs.map((l) => h('tr', { class: l.status }, h('td', {}, l.name), h('td', {}, `${l.raw} ${l.unit}`), h('td', {}, `${l.lo}–${l.hi === Infinity ? '' : l.hi}`), h('td', {}, l.status)))) : null, false),
     h('div', { class: 'row wrap' },

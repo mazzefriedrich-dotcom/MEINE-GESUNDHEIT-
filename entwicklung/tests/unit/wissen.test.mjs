@@ -78,3 +78,13 @@ test('Geprüfte Abkürzungen: Schlüssel passen, Mehrdeutigkeiten genannt', asyn
   assert.match(a('MDK'), /heute MD/);
   assert.match(a('1-0-1'), /zur Nacht/);
 });
+test('Wortbausteine: Prüfstand wird angezeigt, Ileum nicht mit Ileus verwechselt', async () => {
+  const { VERIFIED } = await appModul('verified.js');
+  const { decodeWord } = await appModul('analyze.js');
+  for (const art of ['prefix', 'root', 'suffix']) {
+    const namen = new Set(K.PARTS[art].map(([b]) => b));
+    assert.deepEqual([...Object.keys(VERIFIED.part[art]), ...Object.keys(VERIFIED.part1[art])].filter((b) => !namen.has(b)), [], art);
+  }
+  assert.ok(decodeWord('Gastritis').every((p) => !/\(/.test(p)), 'geprüfte Bausteine ohne Vermerk');
+  assert.match(K.PARTS.root.find(([b]) => b === 'ile')[1], /Ileus = Darmverschluss/);
+});

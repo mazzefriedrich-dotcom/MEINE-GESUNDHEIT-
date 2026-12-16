@@ -1,7 +1,7 @@
 // Eingebautes Grundwissen (offline). Alle Angaben vereinfacht und ohne Gewähr –
 // sie ersetzen keine ärztliche Beratung. Eigene Einträge und Update-Pakete ergänzen diese Liste.
 import { TERM_TIPS, MORE_TERMS, MORE_ABBR, MORE_LABS, MORE_MEDS, MORE_INTERACTIONS } from './knowledge2.js';
-export const KB_VERSION = '2026-12-5';
+export const KB_VERSION = '2026-12-6';
 
 // [Begriff, Erklärung, ...Varianten]
 const T = [
@@ -409,7 +409,7 @@ export const PARTS = {
     ['lymph', 'Lymphe'], ['leuk', 'weiß'], ['erythr', 'rot'], ['thromb', 'Blutgerinnsel/Blutplättchen'], ['glyk', 'Zucker'], ['gluk', 'Zucker'],
     ['lip', 'Fett'], ['ur', 'Harn'], ['hämat', 'Blut'], ['psych', 'Seele'], ['sklero', 'hart/verhärtet'], ['skler', 'hart'], ['kapsul', 'Kapsel'],
     ['tend', 'Sehne'], ['dent', 'Zahn'], ['gingiv', 'Zahnfleisch'], ['vesik', 'Bläschen/Blase'], ['ösophag', 'Speiseröhre'], ['duoden', 'Zwölffingerdarm'],
-    ['ile', 'Krummdarm'], ['rekt', 'Mastdarm'], ['proct', 'After/Enddarm'], ['splen', 'Milz'], ['adren', 'Nebenniere'], ['kortik', 'Rinde'],
+    ['ile', 'Krummdarm (Ileum) – nicht verwechseln mit Ileus = Darmverschluss'], ['rekt', 'Mastdarm'], ['proct', 'After/Enddarm'], ['splen', 'Milz'], ['adren', 'Nebenniere'], ['kortik', 'Rinde'],
     ['sinus', 'Nebenhöhle'], ['tonsill', 'Mandel'], ['card', 'Herz'], ['kapill', 'Haargefäß'], ['ventrik', 'Kammer'], ['atri', 'Vorhof'],
   ],
   suffix: [
