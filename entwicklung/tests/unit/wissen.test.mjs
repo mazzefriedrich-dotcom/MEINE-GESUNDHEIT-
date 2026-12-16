@@ -53,3 +53,16 @@ test('Geprüfte Medikamente: jeder Schlüssel gehört zu einem eingebauten Medik
   assert.ok(Object.keys(VERIFIED.med).length >= 150);
   assert.ok(K.MEDS.find((m) => m.n === 'Fexofenadin').tip);
 });
+test('Geprüfte Begriffe: Schlüssel passen, Korrekturen und Empfehlung wirksam', async () => {
+  const { VERIFIED } = await appModul('verified.js');
+  const namen = new Set(K.BUILTIN_TERMS.map((x) => x.t));
+  assert.deepEqual([...Object.keys(VERIFIED.term), ...Object.keys(VERIFIED.term1)].filter((n) => !namen.has(n)), []);
+  assert.ok(Object.keys(VERIFIED.term).length >= 280);
+  assert.ok(!Object.keys(VERIFIED.term).some((n) => n in VERIFIED.term1), 'Begriff in beiden Listen');
+  const t = (n) => K.BUILTIN_TERMS.find((x) => x.t === n);
+  assert.match(t('Ileus').e, /Darmlähmung/);
+  assert.doesNotMatch(t('Osteopenie').e, /Vorstufe/);
+  assert.match(t('Medikationsplan').e, /4 Wochen/);
+  assert.match(t('Retard').tip, /nicht teilen/);
+  assert.doesNotMatch(t('Retard').e, /teilen/);
+});

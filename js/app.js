@@ -590,6 +590,7 @@ function addSwipe(el, fn) {
 const tipLine = (k) => (k && k.tip ? h('div', { class: 'small tip' }, h('span', { class: 'chip tipchip' }, '💡 Empfehlung'), ' ', k.tip, h('span', { class: 'tiny muted' }, ' – vorsichtiger Rat, nicht durch Quelle belegt')) : null);
 function qb(x) {
   if (x && x.q) return h('span', { class: 'chip ok' }, '✓ Fakt, geprüft: ' + x.q);
+  if (x && x.q1) return h('span', { class: 'chip unv', title: 'Nur eine offizielle Quelle bestätigt diesen Text, eine zweite fehlt noch.' }, 'nur durch eine Quelle bestätigt: ' + x.q1);
   if (!x || !x.src || x.src === 'eingebaut') return h('span', { class: 'chip unv', title: 'Aus dem Grundwissen der App, noch nicht gegen eine offizielle Quelle geprüft.' }, 'nicht durch Quelle bestätigt');
   return h('span', { class: 'chip' }, x.src);
 }
@@ -631,7 +632,7 @@ function tabExplain(d) {
     sec('📅 Mögliche Termine / Kontrollen', rem.length ? h('div', {}, rem.map((r) => h('div', { class: 'row between item' },
       h('div', {}, h('strong', {}, `${de(r.date)}${r.time ? ' ' + r.time : ''}`), h('div', { class: 'small muted' }, r.source)),
       h('button', { onclick: async () => { await save({ id: S.uid(), type: 'reminder', title: `${r.title}: ${d.title}`, date: r.date, time: r.time || '', repeat: 'none', note: r.source, docId: d.id, createdAt: Date.now() }); toast('Erinnerung angelegt (unter „Termine“).'); } }, '+ Erinnerung')))) : null),
-    sec('📖 Fachbegriffe einfach erklärt', a.terms.length ? h('dl', {}, a.terms.map((t) => [h('dt', {}, t.hit || t.t, qb(t)), h('dd', {}, t.e)])) : null),
+    sec('📖 Fachbegriffe einfach erklärt', a.terms.length ? h('dl', {}, a.terms.map((t) => [h('dt', {}, t.hit || t.t, qb(t)), h('dd', {}, t.e, tipLine(t))])) : null),
     sec('🔤 Abkürzungen', a.abbr.length ? h('dl', {}, a.abbr.map((t) => [h('dt', {}, t.t, qb(t)), h('dd', {}, t.e)])) : null, false),
     sec('🏷 Diagnoseschlüssel (ICD-10)', a.icd.length ? h('dl', {}, a.icd.map((c) => [h('dt', {}, c.code, c.zusatz ? ` (${c.zusatz})` : ''), h('dd', {}, c.common || c.chapter, c.common ? h('div', { class: 'small muted' }, 'Bereich: ' + c.chapter) : null)])) : null),
     sec('💊 Erwähnte Medikamente', a.meds.length ? h('dl', {}, a.meds.map((m) => [h('dt', {}, m.n, qb(m)), h('dd', {}, h('div', {}, 'Wofür: ' + m.f), h('div', {}, 'Beachten: ' + m.b), tipLine(m))])) : null),
@@ -1599,7 +1600,7 @@ function wissenView() {
       ...kb.notes.filter(hit).map((x) => ['Merkhinweis', x.t, x.e, x]),
     ].slice(0, 60);
     if (!rows.length) res.append(h('p', { class: 'muted' }, 'Nichts gefunden – du kannst den Begriff unten selbst ergänzen.'));
-    rows.forEach(([k, t, e, src]) => res.append(h('div', { class: 'card' }, h('div', { class: 'row between' }, h('strong', {}, t), h('span', { class: 'chip' }, k)), h('div', {}, e), h('div', {}, qb(src)))));
+    rows.forEach(([k, t, e, src]) => res.append(h('div', { class: 'card' }, h('div', { class: 'row between' }, h('strong', {}, t), h('span', { class: 'chip' }, k)), h('div', {}, e), tipLine(src), h('div', {}, qb(src)))));
   };
   setTimeout(() => search(''), 0);
   const own = byType('kb').sort((a, b) => a.t.localeCompare(b.t));

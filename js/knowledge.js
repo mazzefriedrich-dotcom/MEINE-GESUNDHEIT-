@@ -1,7 +1,7 @@
 // Eingebautes Grundwissen (offline). Alle Angaben vereinfacht und ohne Gewähr –
 // sie ersetzen keine ärztliche Beratung. Eigene Einträge und Update-Pakete ergänzen diese Liste.
-import { MORE_TERMS, MORE_ABBR, MORE_LABS, MORE_MEDS, MORE_INTERACTIONS } from './knowledge2.js';
-export const KB_VERSION = '2026-12-3';
+import { TERM_TIPS, MORE_TERMS, MORE_ABBR, MORE_LABS, MORE_MEDS, MORE_INTERACTIONS } from './knowledge2.js';
+export const KB_VERSION = '2026-12-4';
 
 // [Begriff, Erklärung, ...Varianten]
 const T = [
@@ -125,7 +125,7 @@ const T = [
   ['Exanthem', 'Hautausschlag.'],
   ['Pruritus', 'Juckreiz.'],
   ['Abszess', 'Abgekapselte Eiteransammlung.'],
-  ['Phlegmone', 'Sich flächig ausbreitende eitrige Entzündung im Gewebe.'],
+  ['Phlegmone', 'Tiefer reichende bakterielle Entzündung im Gewebe, unscharf begrenzt; kann eitrig werden.'],
   ['Erysipel', 'Wundrose: bakterielle Hautinfektion mit scharf begrenzter Rötung.'],
   ['Nävus', 'Muttermal.', 'Naevus'],
   ['Melanom', 'Schwarzer Hautkrebs (bösartig).'],
@@ -142,7 +142,7 @@ const T = [
   ['Myom', 'Gutartige Geschwulst aus Muskelgewebe, häufig in der Gebärmutter.'],
   ['Hämangiom', 'Gutartige Gefäßgeschwulst (Blutschwamm).'],
   ['Biopsie', 'Entnahme einer Gewebeprobe zur Untersuchung.'],
-  ['Histologie', 'Feingewebliche Untersuchung unter dem Mikroskop.'],
+  ['Histologie', 'Feingewebliche Untersuchung unter dem Mikroskop (Histologie = Lehre vom Aufbau der Gewebe).'],
   ['Zytologie', 'Untersuchung einzelner Zellen (z. B. Abstrich).'],
   ['Dysplasie', 'Fehlbildung oder Zellveränderung im Gewebe; kann Vorstufe von Krebs sein.'],
   ['Läsion', 'Schädigung, Veränderung im Gewebe (allgemeiner Begriff).'],
@@ -257,7 +257,7 @@ const T = [
   ['Zufallsbefund', 'Auffälligkeit, nach der nicht gezielt gesucht wurde.'],
   ['Normbefund', 'Normales Untersuchungsergebnis.'],
   ['Mammographie', 'Röntgenuntersuchung der Brust.'],
-  ['Menopause', 'Letzte Regelblutung; Wechseljahre.', 'Klimakterium'],
+  ['Menopause', 'Zeitpunkt der letzten Regelblutung (in den Wechseljahren).', 'Klimakterium'],
   ['Endometriose', 'Gebärmutterschleimhaut-ähnliches Gewebe außerhalb der Gebärmutter, oft schmerzhaft.'],
   ['Katarakt', 'Grauer Star: Trübung der Augenlinse.'],
   ['Glaukom', 'Grüner Star: Schädigung des Sehnervs, oft durch erhöhten Augeninnendruck.'],
@@ -269,7 +269,7 @@ const T = [
   ['Pharyngitis', 'Rachenentzündung.'],
   ['Laryngitis', 'Kehlkopfentzündung.'],
   ['Konjunktivitis', 'Bindehautentzündung.'],
-  ['Lymphadenopathie', 'Vergrößerte Lymphknoten.', 'Lymphknotenschwellung'],
+  ['Lymphadenopathie', 'Lymphknotenerkrankung, meist vergrößerte Lymphknoten.', 'Lymphknotenschwellung'],
   ['Autoimmunerkrankung', 'Das Immunsystem richtet sich gegen körpereigenes Gewebe.'],
   ['Hämatom', 'Bluterguss.'],
   ['Narbe', 'Ersatzgewebe nach Verletzung oder Operation.'],
@@ -521,5 +521,5 @@ LABS.push(...MORE_LABS);
 MEDS.push(...MORE_MEDS);
 INTERACTIONS.push(...MORE_INTERACTIONS);
 const uniq = (arr) => { const seen = new Set(); return arr.filter(([t]) => { const k = t.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }); };
-export const BUILTIN_TERMS = uniq([...T, ...MORE_TERMS]).map(([t, e, ...a]) => ({ t, e, a, src: 'eingebaut' }));
+export const BUILTIN_TERMS = uniq([...T, ...MORE_TERMS]).map(([t, e, ...a]) => ({ t, e, a, src: 'eingebaut', ...(TERM_TIPS[t] ? { tip: TERM_TIPS[t] } : {}) }));
 export const BUILTIN_ABBR = [...A, ...MORE_ABBR].filter(([t], i, all) => all.findIndex(([x]) => x === t) === i).map(([t, e]) => ({ t, e, src: 'eingebaut' }));

@@ -3,6 +3,9 @@
 import sys
 from pdfstil import *
 
+# Adresse der Web-App als 2. Argument (steht bewusst nicht im Code, damit das Prüfpaket keinen Kontonamen enthält)
+WEBADRESSE = sys.argv[2] if len(sys.argv) > 2 else '(Adresse der Web-App, siehe 00_LIES-MICH)'
+
 S = []
 S += [P('Meine Gesundheit', 'titel'), P('Ausführliches Handbuch · Version 2.0 · Stand Dezember 2026', 'unter'),
       kasten('<b>Kurz gesagt:</b> „Meine Gesundheit“ ist eine private App für Android-Tablet und -Handy. Du sammelst darin Arztbriefe, Befunde, '
@@ -81,7 +84,7 @@ S += [P('2  Installieren und einrichten', 'h1'),
              'Das <b>Geschlecht</b> sorgt dafür, dass Laborwerte mit dem richtigen Richtwert verglichen werden. Bei 14 Werten (zum Beispiel Leberwerte, Kreatinin, Ferritin, Hämoglobin) '
              'unterscheiden sich die Normalbereiche für Frauen und Männer deutlich.']),
       P('Die Web-App (falls gewünscht)', 'h2'),
-      P('Die Web-App liegt unter https://mazzefriedrich-dotcom.github.io/MEINE-GESUNDHEIT-/. Dort liegt nur der Programmcode, nie deine Daten. '
+      P('Die Web-App liegt unter ' + WEBADRESSE + '. Dort liegt nur der Programmcode, nie deine Daten. '
         'Link in Chrome öffnen, eine Minute warten, bis alles geladen ist, dann Menü ⋮ → „App installieren“. Danach läuft auch sie ohne Internet. '
         'Daten wandern nicht von selbst zwischen Web-App und Android-App – dafür nimmt man eine Sicherung (Kapitel 12).')]
 
@@ -153,8 +156,9 @@ S += [P('6  Verstehen', 'h1'),
              'Unter <b>Mehr → Laborwerte im Verlauf</b> siehst du alle Werte über die Zeit als Tabelle, auf Wunsch als PDF.']),
       P('Fakt, Empfehlung und „nicht bestätigt“', 'h2'),
       tabelle(['Kennzeichen', 'Bedeutung'], [
-          ['✓ geprüft (mit Quelle)', 'Die Aussage ist gegen mindestens zwei unabhängige offizielle Quellen geprüft, etwa Fachinformation, NHS, Leitlinien oder amtliche Gesundheitsportale. Stand Dezember 2026: 159 von 202 Medikamenten, 61 von 62 Wechselwirkungen, 50 von 95 Laborwerten, alle ICD-Codes.'],
+          ['✓ geprüft (mit Quelle)', 'Die Aussage ist gegen mindestens zwei unabhängige offizielle Quellen geprüft, etwa Fachinformation, NHS, Leitlinien oder amtliche Gesundheitsportale. Stand Dezember 2026: 159 von 202 Medikamenten, 61 von 62 Wechselwirkungen, 50 von 95 Laborwerten, 286 von 480 Fachbegriffen, alle ICD-Codes.'],
           ['Empfehlung', 'Ein vorsichtiger Rat ohne ausdrücklichen Beleg, etwa „langsam aufstehen“ oder „keinen Alkohol dazu“. Er bleibt drin, weil er nicht schadet, ist aber sichtbar vom geprüften Fakt getrennt.'],
+          ['nur durch eine Quelle bestätigt', 'Eine offizielle Quelle bestätigt den Text, eine zweite fehlt noch (87 Fachbegriffe). Meist richtig, aber mit Vorsicht lesen.'],
           ['nicht durch Quelle bestätigt', 'Noch nicht vollständig geprüft. Mit Vorsicht lesen und im Zweifel nachfragen.'],
       ], [44, 130]),
       kasten('Die Erklärungen entstehen automatisch. Sie können unvollständig sein oder bei Lesefehlern der Texterkennung danebenliegen. '

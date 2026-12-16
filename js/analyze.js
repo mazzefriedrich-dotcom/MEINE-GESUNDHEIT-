@@ -15,7 +15,7 @@ export function num(s) {
 
 // Wissensbasis = eingebaut + eigene/importierte Einträge
 export function buildKB(userKb = []) {
-  const terms = BUILTIN_TERMS.map((x) => ({ ...x, q: VERIFIED.term[x.t] }));
+  const terms = BUILTIN_TERMS.map((x) => ({ ...x, q: VERIFIED.term[x.t], q1: VERIFIED.term1 && VERIFIED.term1[x.t] }));
   const abbr = BUILTIN_ABBR.map((x) => ({ ...x, q: VERIFIED.abbr[x.t] }));
   const meds = MEDS.map((m) => ({ ...m, src: 'eingebaut', q: VERIFIED.med[m.n] }));
   const notes = [];
