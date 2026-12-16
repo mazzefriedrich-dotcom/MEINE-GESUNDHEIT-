@@ -590,6 +590,7 @@ function addSwipe(el, fn) {
 const tipLine = (k) => (k && k.tip ? h('div', { class: 'small tip' }, h('span', { class: 'chip tipchip' }, '💡 Empfehlung'), ' ', k.tip, h('span', { class: 'tiny muted' }, ' – vorsichtiger Rat, nicht durch Quelle belegt')) : null);
 function qb(x) {
   if (x && x.q) return h('span', { class: 'chip ok' }, '✓ Fakt, geprüft: ' + x.q);
+  if (x && x.plain) return h('span', { class: 'chip', title: 'Allgemeine Abkürzung ohne medizinische Aussage.' }, 'allgemeine Abkürzung');
   if (x && x.q1) return h('span', { class: 'chip unv', title: 'Nur eine offizielle Quelle bestätigt diesen Text, eine zweite fehlt noch.' }, 'nur durch eine Quelle bestätigt: ' + x.q1);
   if (!x || !x.src || x.src === 'eingebaut') return h('span', { class: 'chip unv', title: 'Aus dem Grundwissen der App, noch nicht gegen eine offizielle Quelle geprüft.' }, 'nicht durch Quelle bestätigt');
   return h('span', { class: 'chip' }, x.src);

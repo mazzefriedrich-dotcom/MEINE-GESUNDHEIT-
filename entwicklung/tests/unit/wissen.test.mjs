@@ -66,3 +66,15 @@ test('Geprüfte Begriffe: Schlüssel passen, Korrekturen und Empfehlung wirksam'
   assert.match(t('Retard').tip, /nicht teilen/);
   assert.doesNotMatch(t('Retard').e, /teilen/);
 });
+test('Geprüfte Abkürzungen: Schlüssel passen, Mehrdeutigkeiten genannt', async () => {
+  const { VERIFIED } = await appModul('verified.js');
+  const namen = new Set(K.BUILTIN_ABBR.map((x) => x.t));
+  assert.deepEqual([...Object.keys(VERIFIED.abbr), ...Object.keys(VERIFIED.abbr1), ...VERIFIED.abbrPlain].filter((n) => !namen.has(n)), []);
+  assert.ok(Object.keys(VERIFIED.abbr).length >= 95);
+  const a = (n) => K.BUILTIN_ABBR.find((x) => x.t === n).e;
+  assert.match(a('Tx'), /Transplantation/);
+  assert.match(a('HWI'), /Hinterwandinfarkt/);
+  assert.match(a('KM'), /Knochenmark/);
+  assert.match(a('MDK'), /heute MD/);
+  assert.match(a('1-0-1'), /zur Nacht/);
+});

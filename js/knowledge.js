@@ -1,7 +1,7 @@
 // Eingebautes Grundwissen (offline). Alle Angaben vereinfacht und ohne Gewähr –
 // sie ersetzen keine ärztliche Beratung. Eigene Einträge und Update-Pakete ergänzen diese Liste.
 import { TERM_TIPS, MORE_TERMS, MORE_ABBR, MORE_LABS, MORE_MEDS, MORE_INTERACTIONS } from './knowledge2.js';
-export const KB_VERSION = '2026-12-4';
+export const KB_VERSION = '2026-12-5';
 
 // [Begriff, Erklärung, ...Varianten]
 const T = [
@@ -281,7 +281,7 @@ const A = [
   ['V.a.', 'Verdacht auf'], ['V. a.', 'Verdacht auf'], ['Z.n.', 'Zustand nach'], ['Z. n.', 'Zustand nach'],
   ['o.B.', 'ohne Befund (unauffällig)'], ['o. B.', 'ohne Befund (unauffällig)'], ['o.p.B.', 'ohne pathologischen (krankhaften) Befund'],
   ['b.B.', 'bei Bedarf'], ['bds.', 'beidseits'], ['re.', 'rechts'], ['li.', 'links'], ['DD', 'Differentialdiagnose (andere mögliche Ursache)'],
-  ['Dx', 'Diagnose'], ['Rx', 'Rezept/Verordnung oder Röntgen'], ['Tx', 'Therapie'], ['Hx', 'Anamnese/Vorgeschichte'],
+  ['Dx', 'Diagnose'], ['Rx', 'Rezept/Verordnung oder Röntgen'], ['Tx', 'Transplantation – oder Therapie (mehrdeutig, im Zweifel nachfragen)'], ['Hx', 'Anamnese/Vorgeschichte'],
   ['p.o.', 'per os: über den Mund (Tablette)'], ['i.v.', 'intravenös: in die Vene'], ['s.c.', 'subkutan: unter die Haut'],
   ['i.m.', 'intramuskulär: in den Muskel'], ['AZ', 'Allgemeinzustand'], ['EZ', 'Ernährungszustand'],
   ['RR', 'Blutdruck (nach Riva-Rocci)'], ['HF', 'Herzfrequenz (Puls) – oder Herzinsuffizienz'], ['SpO2', 'Sauerstoffsättigung im Blut'],
@@ -290,10 +290,10 @@ const A = [
   ['NW', 'Nebenwirkung'], ['WV', 'Wiedervorstellung (neuer Termin)'], ['KO', 'Kontrolle'], ['Ko.', 'Kontrolle'],
   ['St.p.', 'Status post: Zustand nach'], ['ca.', 'circa, ungefähr'], ['Ca', 'Karzinom (bösartiger Tumor) – oder Calcium'],
   ['Tbl.', 'Tablette'], ['Trpf.', 'Tropfen'], ['Kps.', 'Kapsel'], ['Amp.', 'Ampulle'], ['IE', 'Internationale Einheiten'],
-  ['1-0-1', 'morgens 1, mittags 0, abends 1 (Einnahmeschema)'], ['1-0-0', 'nur morgens 1'], ['0-0-1', 'nur abends 1'],
+  ['1-0-1', 'morgens 1, mittags 0, abends 1 (Einnahmeschema). Im Medikationsplan gibt es oft eine 4. Stelle für „zur Nacht“, z. B. 1-0-1-0'], ['1-0-0', 'nur morgens 1'], ['0-0-1', 'nur abends 1'],
   ['1-1-1', 'morgens, mittags und abends je 1'], ['ICD', 'Internationale Klassifikation der Krankheiten (Diagnoseschlüssel)'],
   ['G', 'Gesicherte Diagnose (Zusatz bei ICD-Code)'], ['A', 'Ausgeschlossene Diagnose (Zusatz bei ICD-Code)'],
-  ['Z', 'Zustand nach (Zusatz bei ICD-Code)'], ['AU', 'Arbeitsunfähigkeit'], ['MDK', 'Medizinischer Dienst'],
+  ['Z', 'Zustand nach (Zusatz bei ICD-Code)'], ['AU', 'Arbeitsunfähigkeit'], ['MDK', 'Medizinischer Dienst (früher MDK, heute MD) – prüft z. B. Pflegegrad und Arbeitsunfähigkeit'],
   ['ZVK', 'Zentraler Venenkatheter'], ['NSAR', 'Nichtsteroidale Antirheumatika (z. B. Ibuprofen, Diclofenac)'],
   ['PPI', 'Protonenpumpenhemmer (Magenschutz, z. B. Pantoprazol)'], ['ACE-H', 'ACE-Hemmer (Blutdrucksenker)'],
   ['ASS', 'Acetylsalicylsäure (z. B. Aspirin)'], ['DOAK', 'Direkte orale Antikoagulanzien (Blutverdünner)'], ['NOAK', 'Neue orale Antikoagulanzien (Blutverdünner)'],
