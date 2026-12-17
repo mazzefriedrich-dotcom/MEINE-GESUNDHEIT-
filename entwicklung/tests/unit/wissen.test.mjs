@@ -88,3 +88,13 @@ test('Wortbausteine: Prüfstand wird angezeigt, Ileum nicht mit Ileus verwechsel
   assert.ok(decodeWord('Gastritis').every((p) => !/\(/.test(p)), 'geprüfte Bausteine ohne Vermerk');
   assert.match(K.PARTS.root.find(([b]) => b === 'ile')[1], /Ileus = Darmverschluss/);
 });
+test('Medikamente mit nur einer Quelle: unsichere Halbsätze gestrichen', async () => {
+  const { VERIFIED } = await appModul('verified.js');
+  const m = (n) => K.MEDS.find((x) => x.n === n);
+  assert.doesNotMatch(m('Sacubitril/Valsartan').b, /36/);
+  assert.doesNotMatch(m('Heparin').b, /Blutplättchen/);
+  assert.doesNotMatch(m('Linagliptin').b, /Nierenschwäche/);
+  assert.doesNotMatch(m('Folsäure').b + m('Folsäure').f, /MTX|Methotrexat/);
+  assert.match(m('Nitrendipin').tip, /Grapefruit/);
+  assert.ok(Object.keys(VERIFIED.med1).every((n) => m(n) && !(n in VERIFIED.med)));
+});

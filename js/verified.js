@@ -68,7 +68,18 @@ export const VERIFIED = {
     "Tirzepatid|pille": "NHS (Tirzepatid) + Pharmazeutische Zeitung (CHMP-Empfehlung) (geprüft 12/2026)",
   },
   // Medikamente: Anwendungsgebiet UND Hinweis gegen ≥2 Quellen geprüft (Prüfliste 02_Medikamente, final 15.12.2026); 💡-Teile stehen getrennt als Empfehlung
+  // Medikamente mit nur EINER Quelle (Mazze 17.12.: unsichere Halbsätze gestrichen bzw. als Empfehlung)
+  med1: {
+    "Nitrendipin": "Fachinfo Nitrendipin (in UK nicht zugelassen) (geprüft 12/2026)",
+    "Pipamperon": "Gebrauchsinformation Dipiperon (geprüft 12/2026)",
+  },
   med: {
+    "Linagliptin": "NHS linagliptin + EMA Trajenta (geprüft 12/2026)",
+    "Folsäure": "Fachinfo Dreisafol + NHS folic acid (geprüft 12/2026)",
+    "Heparin": "Fachinfo Heparin-Natrium-ratiopharm + NHS CUH Heparin-Spritzen (geprüft 12/2026)",
+    "Sacubitril/Valsartan": "EMA Entresto + NHS CUH Patienteninfo Entresto (geprüft 12/2026)",
+    "Fexofenadin": "Fachinfo Fexofenaderm + NHS fexofenadine (geprüft 12/2026)",
+    "Isosorbiddinitrat": "Fachinfo IS 5 mono + Fachinfo Ismo (Schwesterwirkstoff ISMN) + Fachinfo Sildenafil (Nitrat-Verbot) (geprüft 12/2026)",
     "Metformin": "FI Siofor + UK-SmPC Glucophage + NHS metformin (geprüft 12/2026)",
     "Ramipril": "FI Ramipril-CT 4.1/4.4/4.8 + NHS ramipril (Indikation) + NHS enalapril/ACE-Klasse (Husten) (geprüft 12/2026)",
     "Enalapril": "NHS enalapril + FI Xanef (geprüft 12/2026)",

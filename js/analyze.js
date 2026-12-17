@@ -17,7 +17,7 @@ export function num(s) {
 export function buildKB(userKb = []) {
   const terms = BUILTIN_TERMS.map((x) => ({ ...x, q: VERIFIED.term[x.t], q1: VERIFIED.term1 && VERIFIED.term1[x.t] }));
   const abbr = BUILTIN_ABBR.map((x) => ({ ...x, q: VERIFIED.abbr[x.t], q1: VERIFIED.abbr1 && VERIFIED.abbr1[x.t], plain: !!(VERIFIED.abbrPlain && VERIFIED.abbrPlain.includes(x.t)) }));
-  const meds = MEDS.map((m) => ({ ...m, src: 'eingebaut', q: VERIFIED.med[m.n] }));
+  const meds = MEDS.map((m) => ({ ...m, src: 'eingebaut', q: VERIFIED.med[m.n], q1: VERIFIED.med1 && VERIFIED.med1[m.n] }));
   const notes = [];
   for (const k of userKb) {
     if (k.kind === 'term') terms.unshift({ t: k.t, e: k.e, a: k.a || [], src: k.src || 'eigener Eintrag' });

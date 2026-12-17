@@ -94,7 +94,7 @@ S += block('Medikamente (erweitert in 2.0)', [
     'Reiter Aktuell, Verlauf (Zeitleiste) und Abgesetzt; Änderungen werden mit Datum festgehalten.',
     'Medikationsplan mit Data-Matrix-Code offline lesen.',
     '<b>Neu:</b> Listen ohne Code (Krankenkassen-App, Klinikplan, Zettel) als Foto oder PDF einlesen; Abgleich neu/gleich/geändert/fehlt; jeder Eintrag wird bestätigt.',
-    'Hinweise „Wofür“ und „Beachten“ zu rund 200 Wirkstoffen (159 davon gegen zwei Quellen geprüft).',
+    'Hinweise „Wofür“ und „Beachten“ zu rund 200 Wirkstoffen (165 davon gegen zwei Quellen geprüft).',
     'Wechselwirkungs-Check (62 Regeln, 61 geprüft), auch über vergangene Zeiträume.',
     'Einnahme-Erinnerungen als Kalenderdatei, Tabletten-/Reiseplan und Apotheken-Rückfrage als PDF.'])
 S += block('Notizblock (neu in 2.0)', [

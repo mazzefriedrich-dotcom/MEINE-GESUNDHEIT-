@@ -1,7 +1,7 @@
 // Eingebautes Grundwissen (offline). Alle Angaben vereinfacht und ohne Gewähr –
 // sie ersetzen keine ärztliche Beratung. Eigene Einträge und Update-Pakete ergänzen diese Liste.
 import { TERM_TIPS, MORE_TERMS, MORE_ABBR, MORE_LABS, MORE_MEDS, MORE_INTERACTIONS } from './knowledge2.js';
-export const KB_VERSION = '2026-12-6';
+export const KB_VERSION = '2026-12-7';
 
 // [Begriff, Erklärung, ...Varianten]
 const T = [
