@@ -68,7 +68,7 @@ export const VERIFIED = {
     "Tirzepatid|pille": "NHS (Tirzepatid) + Pharmazeutische Zeitung (CHMP-Empfehlung) (geprüft 12/2026)",
   },
   // Medikamente: Anwendungsgebiet UND Hinweis gegen ≥2 Quellen geprüft (Prüfliste 02_Medikamente, final 15.12.2026); 💡-Teile stehen getrennt als Empfehlung
-  // Medikamente mit nur EINER Quelle (Mazze 17.12.: unsichere Halbsätze gestrichen bzw. als Empfehlung)
+  // Medikamente mit nur EINER Quelle (17.12.2026: unsichere Halbsätze gestrichen bzw. als Empfehlung)
   med1: {
     "Nitrendipin": "Fachinfo Nitrendipin (in UK nicht zugelassen) (geprüft 12/2026)",
     "Pipamperon": "Gebrauchsinformation Dipiperon (geprüft 12/2026)",
