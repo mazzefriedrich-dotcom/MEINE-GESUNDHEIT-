@@ -1,0 +1,58 @@
+# App-Idee als neutrale Beschreibung (ohne Bezug auf eine bestehende Umsetzung, ohne persönliche Daten)
+# Aufruf: python3 idee.py <ausgabe.pdf>
+import sys
+from pdfstil import *
+S = [P('App-Idee: Persönlicher Gesundheitsordner', 'titel'), P('Beschreibung einer Idee zur Einschätzung von Aufwand und vorhandenen Lösungen', 'unter'),
+     kasten('<b>In einem Satz:</b> Eine App für Tablet und Handy, in der ein Mensch alle eigenen Gesundheitsunterlagen sicher sammelt, verständlich erklärt bekommt '
+            'und für Arztbesuche und Notfälle aufbereitet – <b>komplett ohne Internet</b> und <b>verschlüsselt</b>, ohne Konto und ohne Cloud.'),
+     P('Wozu dieses Papier dient', 'h1'),
+     P('Dieses Papier beschreibt nur die Idee. Es soll helfen, Fachleute oder Anbieter zu fragen: Gibt es so etwas schon? Was davon ist schwierig? '
+       'Wie viel Aufwand wäre es, so eine App zu bauen, zu prüfen und zu pflegen? Am Ende stehen dafür konkrete Fragen.'),
+     P('Das Problem', 'h1'),
+     liste(['Gesundheitsunterlagen sind verstreut: Papierbriefe, PDFs aus der elektronischen Patientenakte, Laborzettel, Medikamentenpläne, eigene Notizen.',
+            'Arztbriefe und Befunde sind in Fachsprache geschrieben; Laborwerte und Abkürzungen versteht man ohne Hilfe kaum.',
+            'Beim Arzttermin, im Krankenhaus oder im Notfall fehlt oft der Überblick: Welche Medikamente? Welche Allergien? Welche Diagnosen?',
+            'Viele Lösungen speichern Daten in einer Cloud oder brauchen ein Konto. Gerade ältere Menschen und ihre Angehörigen wünschen sich etwas, das nur auf dem eigenen Gerät liegt.']),
+     P('Für wen', 'h1'),
+     liste(['Menschen mit mehreren Erkrankungen oder vielen Arztkontakten, auch im höheren Alter.',
+            'Angehörige, die bei der Organisation helfen.',
+            'Wer Wert auf Datenschutz legt und nichts in eine Cloud geben will.']),
+     P('Grundsätze', 'h1'),
+     tabelle(['Grundsatz', 'Bedeutung'], [
+         ['Offline', 'Nach der Installation keinerlei Internetverbindung; auf Android ohne Internet-Berechtigung. Kein Server, kein Konto, kein Tracking.'],
+         ['Verschlüsselt', 'Alle Inhalte verschlüsselt mit einem Schlüssel aus dem Passwort. Ohne Passwort kommt niemand an die Daten – auch der Hersteller nicht.'],
+         ['Verständlich', 'Erklärungen in einfacher Sprache, für ältere Menschen bedienbar.'],
+         ['Geprüftes Wissen', 'Medizinische Aussagen nur, wenn sie gegen mindestens zwei offizielle Quellen geprüft sind; sonst sichtbar als ungeprüft markiert. Vorsichtige Ratschläge getrennt als „Empfehlung“.'],
+         ['Kein Medizinprodukt', 'Hilfe zum Verstehen und Organisieren; keine Diagnosen, keine Therapie-Empfehlungen.'],
+     ], [36, 138]),
+     P('Funktionen', 'h1'),
+     tabelle(['Bereich', 'Was die App können soll'], [
+         ['Sammeln', 'Briefe mit der Kamera in der App abfotografieren (nicht in die Galerie), mehrere Seiten, Zoom und Licht. Texterkennung offline. PDFs, Bilder und Exporte der elektronischen Patientenakte einlesen. Ordner, Ablageort des Papier-Originals, Tresor für wichtige Originale.'],
+         ['Durchblättern', 'Liste mit Vorschau, Suche, Markierung „wichtig“, Wischen von Brief zu Brief, Text markieren und als Kontakt oder Notiz übernehmen.'],
+         ['Verstehen', 'Fachbegriffe, Abkürzungen, Diagnoseschlüssel (ICD-10) und Laborwerte erklären; Laborwerte mit Normbereich vergleichen (nach Geschlecht getrennt) und im Verlauf zeigen.'],
+         ['Medikamente', 'Aktuelle, frühere und abgesetzte Medikamente mit Verlauf; Medikationsplan per Code oder als Foto/PDF einlesen und mit der bisherigen Liste abgleichen; Wechselwirkungen prüfen; Einnahme-Erinnerungen über den Kalender.'],
+         ['Notizen', 'Notizblock zum Schreiben, Zettel fotografieren, Diktieren mit Offline-Spracherkennung.'],
+         ['Arztbesuch', 'Laufzettel mit Beschwerden, Fragen, Medikamenten und auffälligen Werten als PDF; Gesundheits-Zusammenfassung für Krankenhaus und neue Ärzte.'],
+         ['Notfall', 'Notfall-Infokarte für die Geldbörse (mit Stand-Datum und Hinweis, wenn sie veraltet); Anleitung für Angehörige.'],
+         ['Termine', 'Kontrollen, Vorsorge nach Alter und Impf-Auffrischungen als Kalenderdatei, auf Wunsch mit neutralem Titel.'],
+         ['Recherche', 'Persönliche Angaben automatisch schwärzen, um anonym im Internet oder bei einer KI nachzufragen; Antwort mit echten Angaben zurückholen.'],
+         ['Sicherheit', 'Passwort, Fingerabdruck, ausgedruckte Passwort-Karte mit QR-Code; automatische Sperre; Schutz bei Fehlversuchen.'],
+         ['Sichern', 'Verschlüsselte Sicherung; automatisch auf einen gekoppelten USB-Stick; große Scans auslagern; zwei Geräte zusammenführen; Notfall-Viewer, der Sicherungen auch ohne App öffnet.'],
+     ], [30, 144]),
+     P('Was daran voraussichtlich schwierig ist', 'h1'),
+     liste(['<b>Texterkennung offline</b> auf Tablets: Geschwindigkeit, Handschrift, Tabellen in Laborbefunden.',
+            '<b>Medizinisches Wissen</b>: Hunderte Begriffe, Medikamente, Laborwerte und Wechselwirkungen gegen offizielle Quellen prüfen und aktuell halten. Das ist eher Redaktions- als Programmierarbeit.',
+            '<b>Sicherheit</b>: Verschlüsselung richtig umsetzen, Schlüssel im Sicherheitschip für den Fingerabdruck, sichere Sicherungen, unabhängige Prüfung.',
+            '<b>Verschiedene Geräte</b>: Android-Versionen, USB-Sticks über OTG, Kameras, Offline-Sprachpakete.',
+            '<b>Rechtliches</b>: Abgrenzung zum Medizinprodukt, Datenschutz, Haftung für Erklärungen.',
+            '<b>Bedienung für ältere Menschen</b>: große Schrift, wenige Schritte, klare Sprache, Hilfe für Angehörige.']),
+     P('Fragen an Fachleute oder Anbieter', 'h1'),
+     liste(['Gibt es bereits eine App, die das alles <b>ohne Cloud und ohne Konto</b> kann? Welche kommt dem am nächsten, und was fehlt ihr?',
+            'Wie viel Aufwand (Personen und Monate) wäre ein erster brauchbarer Stand – und was kostet die laufende Pflege pro Jahr?',
+            'Welche Teile würden Sie mit fertigen Bausteinen lösen (Texterkennung, Verschlüsselung, PDF), welche selbst bauen?',
+            'Wäre eine Web-App (offline-fähig) oder eine echte Android-App sinnvoller? Braucht es auch iPhone/iPad?',
+            'Ab wann wäre die App ein Medizinprodukt, und wie vermeidet man das?',
+            'Wie würde man das medizinische Wissen prüfen und aktuell halten – und mit welchen lizenzfreien Quellen?',
+            'Was würde eine unabhängige Sicherheitsprüfung kosten?']),
+     Spacer(1, 6), P('Dieses Papier beschreibt eine Idee. Es enthält keine personenbezogenen Daten.', 'klein')]
+bauen(sys.argv[1], 'App-Idee: Persönlicher Gesundheitsordner', 'App-Idee: Persönlicher Gesundheitsordner · Beschreibung · Dezember 2026', S)

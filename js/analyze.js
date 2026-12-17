@@ -15,9 +15,9 @@ export function num(s) {
 
 // Wissensbasis = eingebaut + eigene/importierte Einträge
 export function buildKB(userKb = []) {
-  const terms = BUILTIN_TERMS.map((x) => ({ ...x, q: VERIFIED.term[x.t] }));
-  const abbr = BUILTIN_ABBR.map((x) => ({ ...x, q: VERIFIED.abbr[x.t] }));
-  const meds = MEDS.map((m) => ({ ...m, src: 'eingebaut', q: VERIFIED.med[m.n] }));
+  const terms = BUILTIN_TERMS.map((x) => ({ ...x, q: VERIFIED.term[x.t], q1: VERIFIED.term1 && VERIFIED.term1[x.t] }));
+  const abbr = BUILTIN_ABBR.map((x) => ({ ...x, q: VERIFIED.abbr[x.t], q1: VERIFIED.abbr1 && VERIFIED.abbr1[x.t], plain: !!(VERIFIED.abbrPlain && VERIFIED.abbrPlain.includes(x.t)) }));
+  const meds = MEDS.map((m) => ({ ...m, src: 'eingebaut', q: VERIFIED.med[m.n], q1: VERIFIED.med1 && VERIFIED.med1[m.n] }));
   const notes = [];
   for (const k of userKb) {
     if (k.kind === 'term') terms.unshift({ t: k.t, e: k.e, a: k.a || [], src: k.src || 'eigener Eintrag' });
@@ -47,6 +47,15 @@ function findTerms(text, list, caseSensitive) {
   return [...found.values()].sort((a, b) => a.pos - b.pos);
 }
 
+// Geschlecht aus dem Profil: manche Normbereiche unterscheiden sich für Frauen und Männer (lab.w / lab.m)
+let patientSex = '';
+export function setPatient({ sex } = {}) { patientSex = sex === 'w' || sex === 'm' ? sex : ''; }
+export function labRange(lab, sex = patientSex) {
+  if (lab.labOnly) return { lo: null, hi: null, none: true, note: 'kein fester Richtwert – es gilt der Bereich deines Labors' };
+  if (sex && lab[sex]) return { lo: lab[sex][0], hi: lab[sex][1], note: sex === 'w' ? 'Richtwert für Frauen' : 'Richtwert für Männer' };
+  if (lab.w && lab.m) return { lo: Math.min(lab.w[0], lab.m[0]), hi: Math.max(lab.w[1], lab.m[1]), note: 'Richtwert (Frauen und Männer verschieden – Geschlecht im Profil eintragen)' };
+  return { lo: lab.lo, hi: lab.hi, note: 'Richtwert der App' };
+}
 // Laborwerte aus Zeilen lesen: "Kalium 5,6 mmol/l 3,5 - 5,1 H"
 export function findLabs(text) {
   const out = [];
@@ -63,7 +72,8 @@ export function findLabs(text) {
         const v = num(m[2].replace(/[<>]/g, ''));
         if (isNaN(v)) continue;
         const rest = m[4] || '';
-        let lo = lab.lo, hi = lab.hi, refSrc = 'Richtwert der App';
+        const rr = labRange(lab);
+        let lo = rr.lo, hi = rr.hi, refSrc = rr.note;
         const r = /(\d+(?:[.,]\d+)?)\s*[-–]\s*(\d+(?:[.,]\d+)?)/.exec(rest);
         const r2 = /(<|bis|unter)\s*(\d+(?:[.,]\d+)?)/.exec(rest);
         const r3 = /(>|über|ab)\s*(\d+(?:[.,]\d+)?)/.exec(rest);
@@ -73,14 +83,15 @@ export function findLabs(text) {
         const flagH = /(^|\s)(H|\+|↑|\*|hoch)(\s|$)/.test(rest);
         const flagL = /(^|\s)(L|N|-|↓|niedrig|tief)(\s|$)/.test(rest) && !/\d\s*-\s*\d/.test(rest.slice(0, 3));
         let status = 'normal';
-        if (v > hi || (flagH && refSrc !== 'Normbereich laut Dokument')) status = 'hoch';
+        if (lo == null) status = 'unklar';
+        else if (v > hi || (flagH && refSrc !== 'Normbereich laut Dokument')) status = 'hoch';
         else if (v < lo || (flagL && refSrc !== 'Normbereich laut Dokument')) status = 'niedrig';
         // Einheiten-Plausibilität: bei sehr abweichenden Einheiten nicht bewerten
         const unit = (m[3] || '').trim().replace(/d[Ii1|]$/, 'dl').replace(/^m[Il1|]$/, 'ml');
         let unsicher = false;
-        if (refSrc === 'Richtwert der App' && unit && lab.u && unit.toLowerCase().replace('µ', 'u') !== lab.u.toLowerCase().replace('µ', 'u')) unsicher = true;
+        if (refSrc !== 'Normbereich laut Dokument' && unit && lab.u && unit.toLowerCase().replace('µ', 'u') !== lab.u.toLowerCase().replace('µ', 'u')) unsicher = true;
         out.push({ q: VERIFIED.lab[lab.k], key: lab.k, name: lab.n[0], found: name, value: v, raw: m[2].trim(), unit: unit || lab.u, lo, hi, refSrc,
-          status: unsicher ? 'unklar' : status, e: lab.e, hint: status === 'hoch' ? lab.H : status === 'niedrig' ? lab.L : '', line: line.trim() });
+          status: unsicher ? 'unklar' : status, e: lab.e, tip: lab.tip, hint: status === 'hoch' ? lab.H : status === 'niedrig' ? lab.L : '', line: line.trim() });
         seen.add(lab.k);
         break;
       }
@@ -119,19 +130,21 @@ export function findActions(text) {
 }
 
 // Unbekannte Fachwörter in Bestandteile zerlegen
+// Prüfstand eines Bausteins: ohne Zusatz = 2 Quellen, sonst kurzer Vermerk
+const partMark = (art, b) => (VERIFIED.part && VERIFIED.part[art] && VERIFIED.part[art][b] ? '' : VERIFIED.part1 && VERIFIED.part1[art] && VERIFIED.part1[art][b] ? ' (1 Quelle)' : ' (ungeprüft)');
 export function decodeWord(word) {
   const w = word.toLowerCase();
   const parts = [];
   let rest = w;
-  for (const [p, m] of PARTS.prefix.filter(([p]) => p.length > 2)) if (rest.startsWith(p)) { parts.push(`${p}- = ${m}`); rest = rest.slice(p.length); break; }
+  for (const [p, m] of PARTS.prefix.filter(([p]) => p.length > 2)) if (rest.startsWith(p)) { parts.push(`${p}- = ${m}${partMark('prefix', p)}`); rest = rest.slice(p.length); break; }
   const roots = [];
   for (const [r, m] of [...PARTS.root].sort((a, b) => b[0].length - a[0].length)) {
     if (r.length < 3) continue;
     if (rest.includes(r) && !roots.some((x) => x.r.includes(r))) roots.push({ r, m });
   }
-  roots.slice(0, 2).forEach(({ r, m }) => parts.push(`${r} = ${m}`));
+  roots.slice(0, 2).forEach(({ r, m }) => parts.push(`${r} = ${m}${partMark('root', r)}`));
   let suf = null;
-  for (const [s, m] of [...PARTS.suffix].sort((a, b) => b[0].length - a[0].length)) if (w.endsWith(s) || w.endsWith(s + 'n') || w.endsWith(s + 'en')) { suf = `-${s} = ${m}`; break; }
+  for (const [s, m] of [...PARTS.suffix].sort((a, b) => b[0].length - a[0].length)) if (w.endsWith(s) || w.endsWith(s + 'n') || w.endsWith(s + 'en')) { suf = `-${s} = ${m}${partMark('suffix', s)}`; break; }
   if (suf) parts.push(suf);
   return (roots.length && (suf || parts.length >= 2)) ? parts : null;
 }
@@ -148,8 +161,9 @@ export function interactionsFor(medList) {
   const names = medList.map((m) => m.n || m.t);
   // Eine Seite ist entweder eine Wirkstoffgruppe oder eine Liste bestimmter Wirkstoffe
   const side = (s) => (Array.isArray(s) ? names.filter((n) => s.includes(n)) : groups.get(s) || []);
-  for (const [a, b, msg] of INTERACTIONS) {
-    const na = [...new Set(side(a))], nb = [...new Set(side(b))];
+  for (const [a, b, msg, opt] of INTERACTIONS) {
+    const weg = (l) => (opt && opt.ohne ? l.filter((n) => !opt.ohne.includes(n)) : l);
+    const na = [...new Set(weg(side(a)))], nb = [...new Set(weg(side(b)))];
     if (!na.length || !nb.length) continue;
     if (!na.some((x) => nb.some((y) => x !== y))) continue;
     out.push({ msg, between: [...new Set([...na, ...nb])], q: VERIFIED.inter[interKey(a, b)] });
@@ -272,8 +286,16 @@ export function parseMedPlan(text, meds) {
   const out = [];
   const seen = new Set();
   for (const line of String(text || '').split(/\r?\n/)) {
-    const m = findMeds(line, meds)[0];
-    if (!m || seen.has(m.n)) continue;
+    let m = findMeds(line, meds)[0];
+    if (!m) {
+      // Unbekannter Name (nicht im eingebauten Wissen): „Name … 10 mg“ trotzdem vorschlagen, als unbekannt markiert
+      const u = /^\s*(?:\d+[.)]?\s+)?([A-ZÄÖÜ][A-Za-zÄÖÜäöüß-]{3,}(?:[ -][A-Za-zÄÖÜäöüß-]{2,}){0,2}?)\s+(?:[\w-]+\s+){0,2}?\d+(?:[.,]\d+)?\s*(?:mg|µg|ug|mcg|ml|IE|I\.E\.|Hub|Hübe)(?![a-z])/.exec(line);
+      if (!u || /^(Datum|Seite|Gewicht|Größe|Kreatinin|Telefon|Tel|Fax|Stand|Gesamt|Dosis|Hinweis)/i.test(u[1])) continue;
+      const nm = u[1].trim();
+      const pre = meds.find((k) => k.n.length >= 5 && nm.toLowerCase().startsWith(k.n.toLowerCase())); // z. B. Metoprololsuccinat → Metoprolol
+      m = pre ? { ...pre, hit: nm, pos: u.index + u[0].indexOf(u[1]) } : { n: nm, hit: nm, pos: u.index + u[0].indexOf(u[1]), f: '', unknown: true };
+    }
+    if (seen.has(m.n)) continue;
     seen.add(m.n);
     const str = /(\d+(?:[.,]\d+)?)\s*(mg|µg|ug|mcg|g|ml|IE|I\.E\.|%|Hub|Hübe)(?![a-z])/i.exec(line);
     const after = str ? line.slice(str.index + str[0].length) : line.slice(m.pos + (m.hit || '').length);
@@ -286,7 +308,7 @@ export function parseMedPlan(text, meds) {
     else if (compact) sched = [...compact[1]].join('-');
     else if (/bei Bedarf|b\.\s?B\./i.test(line)) sched = 'bei Bedarf';
     const reason = (/(?:Grund|wegen|gegen|für)\s*:?\s*([A-Za-zÄÖÜäöüß \-]{3,40})\s*$/i.exec(line) || [])[1] || m.f || '';
-    out.push({ name: m.hit && m.hit.length > 3 ? m.hit : m.n, kbName: m.n, dose: str ? str[0].replace(/\s+/, ' ') : '', schedule: sched, reason: reason.trim(), line: line.trim() });
+    out.push({ name: m.hit && m.hit.length > 3 ? m.hit : m.n, kbName: m.unknown ? '' : m.n, unknown: !!m.unknown, dose: str ? str[0].replace(/\s+/, ' ') : '', schedule: sched, reason: reason.trim(), line: line.trim() });
   }
   return out;
 }

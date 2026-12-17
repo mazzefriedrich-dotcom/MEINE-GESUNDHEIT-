@@ -1,0 +1,11 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    { "resource": { "resourceType": "Patient", "id": "p1", "name": [ { "family": "Mustermann", "given": ["Erika"] } ], "birthDate": "1964-08-12" } },
+    { "resource": { "resourceType": "Condition", "id": "c1", "code": { "text": "Arterielle Hypertonie", "coding": [ { "system": "http://fhir.de/CodeSystem/bfarm/icd-10-gm", "code": "I10.90" } ] }, "onsetDateTime": "2019-05-01" } },
+    { "resource": { "resourceType": "Observation", "id": "o1", "code": { "text": "Kalium" }, "valueQuantity": { "value": 5.6, "unit": "mmol/l" }, "referenceRange": [ { "low": { "value": 3.5 }, "high": { "value": 5.1 } } ], "effectiveDateTime": "2026-11-01" } },
+    { "resource": { "resourceType": "MedicationStatement", "id": "m1", "medicationCodeableConcept": { "text": "Ramipril 5 mg" }, "dosage": [ { "text": "1-0-0" } ] } },
+    { "resource": { "resourceType": "AllergyIntolerance", "id": "a1", "code": { "text": "Penicillin" } } }
+  ]
+}
